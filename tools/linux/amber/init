@@ -1,6 +1,11 @@
 #!/bin/busybox.static sh
 # TECHO5 /init for the Lenovo Smart Display 8 (SD-8501F, Android Things codename "amber", APQ8053), on
-# Lenovo's stock 32-bit 4.9.112 kernel from boot_a.
+# Lenovo's stock 32-bit 4.9.112 kernel from boot_a, or on TECHO5's 64-bit mainline kernel (the
+# ThinkSmart View's msm8953-mainline build), which lk2nd in boot_a starts from extlinux/extlinux.conf
+# on this same partition when it is there (lk2nd reads the store's ext4; the 4.9 boot image after
+# lk2nd is the fallback when it is not). Both start this file the same way; what the hardware needs
+# differs, and MAINLINE (below) picks it: on mainline, the firmware is made as the ThinkSmart's is
+# (thinksmart-firmware, from modem_a and bluetooth_a) and the drivers do the rest.
 #
 # The kernel has no initramfs (skip_initramfs): it mounts system_a read-only as / (root=PARTUUID=, no
 # dm-verity: vbmeta_a carries the verification-disabled flag) and runs this file. system_a is the slot
@@ -38,9 +43,13 @@ $BB mount -t sysfs sysfs /sys
 # cannot run panics the kernel (PID 1 exits): reboot after 5 s instead, so the try is used up and
 # slotctl falls back, rather than the display hanging until it is unplugged. It stays set in the slot.
 echo 5 > /proc/sys/kernel/panic
-# No devtmpfs in this kernel: a tmpfs, filled by mdev.
-$BB mount -t tmpfs -o mode=0755 tmpfs /dev
-$BB mdev -s
+# No devtmpfs in the 4.9 kernel: a tmpfs, filled by mdev. Mainline has it.
+MAINLINE=
+case "$($BB uname -r)" in 4.*) ;; *) MAINLINE=1 ;; esac
+if [ -n "$MAINLINE" ] && $BB mount -t devtmpfs -o mode=0755 devtmpfs /dev 2>/dev/null; then :; else
+	$BB mount -t tmpfs -o mode=0755 tmpfs /dev
+	$BB mdev -s
+fi
 exec > /dev/kmsg 2>&1
 
 STEP=0
@@ -58,6 +67,21 @@ $BB mount -t tmpfs -o mode=0755 tmpfs /run
 $BB mount -t tmpfs tmpfs /tmp
 echo 7 4 1 7 > /proc/sys/kernel/printk
 . /lib/techo5-lib.sh
+
+# Mainline: the logo first. The screen has the kernel's console (fbcon) from the display driver's start,
+# and everything this script logs goes there too at the level above; on mainline the console keeps
+# only emergencies, fbcon lets go of the framebuffer, and the logo is up within a second of the
+# kernel's (2026-12-20: the boot text showed between lk2nd's logo and this one). The display comes up
+# before this runs, or within a moment of it.
+if [ -n "$MAINLINE" ]; then
+	echo 1 4 1 7 > /proc/sys/kernel/printk
+	n=0; while [ $n -lt 20 ] && [ ! -e /dev/fb0 ]; do sleep 0.1; n=$((n+1)); done
+	for v in /sys/class/vtconsole/vtcon*; do
+		grep -q 'frame buffer' "$v/name" 2>/dev/null && echo 0 > "$v/bind" 2>/dev/null
+	done
+	/usr/local/bin/fblogo /usr/share/techo5/boot-logo.bin 90 2>/dev/null
+	crumb "logo painted"
+fi
 
 # Partitions by GPT name (the numbers are Lenovo's: system_a is mmcblk0p28, userdata p56 on the unit
 # this was written on).
@@ -98,6 +122,64 @@ fi
 grep -q " /userdata " /proc/mounts && t5_fsck_flush_log "$LOGDIR"
 crumb "previous power-off: $(dmesg | grep -o -i -m1 'power-off reason.*')"
 
+# --- Mainline: the ThinkSmart View's way (tools/linux/thinksmart). Every file of modem_a's /image
+# linked at /run/firmware, where the loader looks first (firmware_class.path, set here), with the
+# video decoder's names; thinksmart-firmware adds what the drivers ask for by other names: ath10k's
+# containers from otp30/qwlan30/bdwlan30 (modem_a has no verinfo, so the WLAN version is named here)
+# and Bluetooth's rampatch and NVM, from bluetooth_a (modem_a has none on this unit). The amplifier's
+# table is the unit's own (/lenovo/amp-registers.bin), under the name the TAS5825M's driver asks for.
+# Then thinksmart-drivers starts what probed before its firmware was there (the audio DSP, Wi-Fi), and
+# Bluetooth's UART device is bound again: hci_qca asked for its rampatch at probe and gave up.
+mainline_hw() {
+	LEN=/lenovo
+	FW=/run/firmware
+	SRC=/run/fwsrc
+	mkdir -p $FW /run/modem /run/bt $SRC/image $SRC/verinfo
+	if [ -n "$MODEM_DEV" ] && mount -o ro,noatime "$MODEM_DEV" /run/modem 2>/dev/null; then
+		for f in /run/modem/image/*; do [ -f "$f" ] && ln -sf "$f" $FW/ && ln -sf "$f" $SRC/image/; done
+		for v in venus-1.8 venus-4.2 venus-5.2 venus-5.4; do
+			mkdir -p $FW/qcom/$v
+			for f in /run/modem/image/venus.*; do [ -f "$f" ] && ln -sf "$f" $FW/qcom/$v/; done
+		done
+		crumb "firmware: $(ls /run/modem/image | wc -l) images from modem_a"
+	else
+		crumb "firmware: modem_a did not mount; no DSP and no Wi-Fi"
+	fi
+	BT_DEV=$(part bluetooth_a)
+	if [ -n "$BT_DEV" ] && mount -o ro,noatime "$BT_DEV" /run/bt 2>/dev/null; then
+		for f in /run/bt/image/*; do [ -f "$f" ] && ln -sf "$f" $SRC/image/; done
+	else
+		crumb "firmware: bluetooth_a did not mount; no Bluetooth"
+	fi
+	echo '{"wlan": "amber-qwlan30"}' > $SRC/verinfo/ver_info.txt
+	FIRMWARE=/nonexistent sh /usr/local/sbin/thinksmart-firmware $FW $SRC 2>&1 | while read -r l; do crumb "firmware: $l"; done
+	[ -s $LEN/amp-registers.bin ] && ln -sf $LEN/amp-registers.bin $FW/tas5805m_dsp_lenovo_amber.bin
+	printf %s $FW > /sys/module/firmware_class/parameters/path
+
+	crumb "abmark: $(/usr/local/bin/abmark 2>&1 | $BB tail -n 1)"
+
+	sh /usr/local/sbin/thinksmart-drivers 2>&1 | while read -r l; do crumb "drivers: $l"; done
+	for drv in /sys/bus/serial/drivers/*; do
+		for dev in $drv/serial*; do
+			[ -e "$dev" ] || continue
+			n=${dev##*/}
+			echo $n > $drv/unbind 2>/dev/null; sleep 1; echo $n > $drv/bind 2>/dev/null
+			crumb "bluetooth: ${drv##*/} $n bound again"
+		done
+	done
+	n=0; while [ $n -lt 30 ] && ! grep -q '^ *0 ' /proc/asound/cards 2>/dev/null; do sleep 1; n=$((n+1)); done
+	if grep -q '^ *0 ' /proc/asound/cards 2>/dev/null; then
+		crumb "audio: sound card up after ${n}s"
+	else
+		crumb "audio: no sound card after ${n}s"
+	fi
+	n=0; while [ $n -lt 20 ] && [ ! -e /sys/class/net/wlan0 ]; do sleep 0.5; n=$((n+1)); done
+	crumb "wifi: $(ls /sys/class/net | tr '\n' ' ')"
+}
+
+if [ -n "$MAINLINE" ]; then
+	mainline_hw
+else
 # --- Firmware, at /run/firmware (a tmpfs the slot keeps): every image on modem_a (/image: the audio
 # DSP's adsp.*, which the kernel loads when the DSP is started, the QCA9379's otp30, bdwlan30 and qwlan30,
 # and the rest), linked from modem_a mounted read-only at /run/modem, where it stays (a subsystem that
@@ -210,6 +292,8 @@ if grep -q 'Name="himax-touchscreen"' /proc/bus/input/devices 2>/dev/null; then
 else
 	crumb "touch: no himax-touchscreen after the unblank"
 fi
+
+fi # 4.9
 
 # --- The store is this root.
 MODE=none
@@ -376,9 +460,10 @@ hostname techo5-rescue
 # The panel goes dark when no one holds /dev/fb0 open; the backlight blinks regardless, which is the
 # sign: two short blinks every 3 seconds, for as long as rescue runs.
 (
-	bl=/sys/class/leds/lcd-backlight/brightness
+	bl=/sys/class/leds/lcd-backlight/brightness on=160
+	[ -n "$MAINLINE" ] && bl=/sys/class/backlight/backlight/brightness on=2560
 	while true; do
-		for i in 1 2; do echo 0 > $bl; sleep 0.25; echo 160 > $bl; sleep 0.25; done
+		for i in 1 2; do echo 0 > $bl; sleep 0.25; echo $on > $bl; sleep 0.25; done
 		sleep 2
 	done
 ) 2>/dev/null &

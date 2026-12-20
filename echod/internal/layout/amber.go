@@ -27,6 +27,28 @@ const amberCompatible = "qcom,apq8053-lite-dragonboard"
 // Amber is whether this is the Lenovo Smart Display 8.
 func Amber() bool { return Board == boardAmber }
 
+// amberMainlineCompatible is the root compatible of TECHO5's mainline device tree for the Smart
+// Display 8 (the ThinkSmart View's, with the amber's board id, panel power and amplifier). Lenovo's
+// own 4.9 tree names only the reference board (amberCompatible).
+const amberMainlineCompatible = "lenovo,sd-8501f"
+
+// amberMainline: the Smart Display 8 on TECHO5's 64-bit mainline kernel (the ThinkSmart View's
+// msm8953-mainline build, started by lk2nd from system_a) rather than Lenovo's 32-bit 4.9. Its
+// drivers are the ThinkSmart View's: DRM fbdev, gpio-keys, the q6 audio front ends, IIO.
+var amberMainline = Board == boardAmber && mainlineRelease(kernelRelease())
+
+// AmberMainline is whether this is the Smart Display 8 on the mainline kernel.
+func AmberMainline() bool { return amberMainline }
+
+// Amber49 is whether this is the Smart Display 8 on Lenovo's 4.9 kernel, whose drivers the amber
+// hooks (GPIO polling, i2c-dev sensors, the q6 v2 audio driver) are written for.
+func Amber49() bool { return Board == boardAmber && !amberMainline }
+
+// ThinkSmartKernel is whether the board runs the ThinkSmart View's mainline kernel and device tree
+// drivers: the ThinkSmart View itself, or the Smart Display 8 on mainline. It picks driver-facing
+// behaviour only; what the device is (its name, its MAC, its camera, its updates) stays per board.
+func ThinkSmartKernel() bool { return Board == boardThinkSmart || amberMainline }
+
 // AmberGPIO reads a TLMM or PMIC line through the sysfs GPIO interface, exporting it first if no one
 // has: 1 is true. The Smart Display's kernel has no gpio-keys, so its volume keys (85, 1019) and its
 // microphone switch (86) are read this way (buttons, privacy), as Lenovo's OEM app read them through

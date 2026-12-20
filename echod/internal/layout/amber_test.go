@@ -17,6 +17,7 @@ func TestTheSmartDisplayIsReadFromTheDeviceTree(t *testing.T) {
 		want       string
 	}{
 		{"the display's tree", []string{"qcom,apq8053-lite-dragonboard", "qcom,apq8053", "qcom,dragonboard"}, boardAmber},
+		{"TECHO5's mainline tree", []string{"lenovo,sd-8501f", "qcom,apq8053", "qcom,msm8953"}, boardAmber},
 		{"the ThinkSmart's mainline tree", []string{"lenovo,cd-18781y", "qcom,apq8053", "qcom,msm8953"}, boardThinkSmart},
 		{"only the SoC", []string{"qcom,apq8053"}, boardCronos},
 	} {

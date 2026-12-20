@@ -13,10 +13,16 @@ import "github.com/HuskerMinion/techo5/echod/internal/layout"
 // The unblank is harmless on MDSS and makes sure the panel is on after a handoff (handoff.go), as it
 // is for the ThinkSmart View's DRM fbdev.
 func init() {
-	if layout.Amber() {
+	if layout.Amber49() {
 		unblankOnOpen = true
 		// The device stands landscape with its speaker grille on the left, as seen from the front; the
 		// quarter turn alone put the picture upside down there (2026-12-20, first boot).
+		turnedOver = true
+	}
+	// On the mainline kernel the ThinkSmart View's hook (thinksmart.go) sets the rest, as for its DRM
+	// fbdev. The ThinkSmart turns its picture on the display plane (video=...,rotate=180); the amber's
+	// command line does not, so its logo and the daemon draw turned over, as on 4.9.
+	if layout.AmberMainline() {
 		turnedOver = true
 	}
 }

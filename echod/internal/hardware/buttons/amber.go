@@ -30,7 +30,7 @@ const (
 )
 
 func init() {
-	if layout.Amber() {
+	if layout.Amber49() {
 		// The codes table (codes_cronos.go) still names all three, which is what Has answers from;
 		// no input device here reports them.
 		boardPoll = pollAmber

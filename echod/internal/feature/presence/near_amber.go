@@ -23,7 +23,7 @@ const (
 )
 
 func init() {
-	if layout.Amber() {
+	if layout.Amber49() {
 		openNear = openAmberNear
 	}
 }

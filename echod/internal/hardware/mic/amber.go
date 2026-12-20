@@ -40,7 +40,7 @@ var amberKernel = athenaKernel{
 }
 
 func init() {
-	if layout.Amber() {
+	if layout.Amber49() {
 		boardKernel = &amberKernel
 	}
 }

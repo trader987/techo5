@@ -114,10 +114,10 @@ func boardInit() []kctl {
 	if layout.Sparrow() {
 		return sparrowOpen
 	}
-	if layout.ThinkSmart() {
+	if layout.ThinkSmartKernel() {
 		return thinkSmartInit
 	}
-	if layout.Amber() {
+	if layout.Amber49() {
 		return amberRoutes
 	}
 	if layout.Skylight() {

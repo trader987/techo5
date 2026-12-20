@@ -19,7 +19,10 @@
  * Usage: abmark [-n] [-d device] [-s suffix]
  *   -n  dry run: say what would change, write nothing
  *   -d  the eMMC (default /dev/mmcblk0)
- *   -s  the slot suffix (default androidboot.slot_suffix from /proc/cmdline)
+ *   -s  the slot suffix (default androidboot.slot_suffix from /proc/cmdline; without one, as on
+ *       TECHO5's mainline kernel, which lk2nd starts from extlinux.conf with a command line of its own,
+ *       the slot whose boot_X entry is marked active in the primary GPT: the one the bootloader, and
+ *       so lk2nd in its boot partition, started)
  * Exit: 0 marked or already marked, 1 refused or failed, 2 usage.
  */
 #define _GNU_SOURCE
@@ -223,16 +226,13 @@ int main(int argc, char **argv)
 			return 2;
 		}
 	}
-	if (!suffix[0] && cmdline_suffix(suffix, sizeof(suffix))) {
-		fprintf(stderr, "abmark: no androidboot.slot_suffix on the command line\n");
-		return 1;
-	}
-	if (strcmp(suffix, "_a") && strcmp(suffix, "_b")) {
+	if (!suffix[0])
+		cmdline_suffix(suffix, sizeof(suffix));
+	if (suffix[0] && strcmp(suffix, "_a") && strcmp(suffix, "_b")) {
 		fprintf(stderr, "abmark: slot suffix '%s'\n", suffix);
 		return 1;
 	}
 	char name[16];
-	snprintf(name, sizeof(name), "boot%s", suffix);
 	crc_init();
 
 	int fd = open(dev, dry ? O_RDONLY : O_RDWR | O_SYNC);
@@ -256,6 +256,19 @@ int main(int argc, char **argv)
 	struct gpt pri, bak;
 	if (load(fd, 1, &pri, "primary") || load(fd, last, &bak, "last-sector"))
 		return 1;
+	if (!suffix[0]) {
+		int ia = find(&pri, "boot_a"), ib = find(&pri, "boot_b");
+		int aa = ia >= 0 && (le64(pri.entries + (size_t)ia * pri.esz + 48) >> 50 & 1);
+		int ab = ib >= 0 && (le64(pri.entries + (size_t)ib * pri.esz + 48) >> 50 & 1);
+		if (aa == ab) {
+			fprintf(stderr, "abmark: no androidboot.slot_suffix on the command line, and %s slot is active\n",
+				aa ? "more than one" : "no");
+			return 1;
+		}
+		snprintf(suffix, sizeof(suffix), "%s", aa ? "_a" : "_b");
+		printf("abmark: no slot on the command line; boot%s is the active one\n", suffix);
+	}
+	snprintf(name, sizeof(name), "boot%s", suffix);
 	int i = find(&pri, name), j = find(&bak, name);
 	if (i < 0 || j < 0) {
 		fprintf(stderr, "abmark: no %s partition in the %s GPT\n", name, i < 0 ? "primary" : "last-sector");

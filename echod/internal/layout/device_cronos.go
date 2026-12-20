@@ -172,7 +172,7 @@ func showBoard(cmdline, gating string, compatible []string) string {
 			return boardSparrow
 		}
 		switch c {
-		case amberCompatible:
+		case amberCompatible, amberMainlineCompatible:
 			return boardAmber
 		case "amazon," + boardCheckers:
 			return boardCheckers

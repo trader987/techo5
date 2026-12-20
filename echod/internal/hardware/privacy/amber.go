@@ -53,7 +53,7 @@ func (m amberMute) Toggle() (bool, error) {
 }
 
 func init() {
-	if layout.Amber() {
+	if layout.Amber49() {
 		boardMute = amberMute{}
 	}
 }

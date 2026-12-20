@@ -20,6 +20,8 @@
 #                         the rescue environment, which never changes with an update
 #   /bin/busybox.static   PID 1's interpreter
 #   /lib/firmware         a link to /run/firmware, where /init links modem_a's images
+#   /extlinux             the mainline kernel and device tree, when MAINLINE_KERNEL and MAINLINE_DTB are
+#                         given: lk2nd in boot_a starts them (extlinux.conf; MAINLINE_CMDLINE overrides)
 #   /root/.ssh/authorized_keys   <authorized_keys>: the rescue's SSH keys, and the slot's bench keys
 #                         (BENCH_SSH_KEYS in device.conf); `-k none` leaves it empty. A key here opens
 #                         SSH on every interface from every boot: for a unit on the bench only
@@ -39,6 +41,11 @@ umask 022
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 LINUX=$(cd "$HERE/.." && pwd)
+# The mainline kernel's command line: system_a by its GPT name as the root, read-only, the store's /init.
+# The boot logo, not the kernel's log, from lk2nd's to the daemon's: fbcon=map:1 gives the text console
+# a framebuffer that does not exist, so it never takes fb0 (with quiet alone the log still showed
+# between the display driver's start and /init's logo, 2026-12-20).
+MAINLINE_CMDLINE=${MAINLINE_CMDLINE:-"root=PARTLABEL=system_a rootfstype=ext4 ro rootwait init=/init consoleblank=0 vt.global_cursor_default=0 video=DSI-1:800x1280 fbcon=map:1 drm_kms_helper.drm_fbdev_overalloc=200 cma=128M panic=10 quiet"}
 INPUTS=$(cd "$HERE/../../.." && pwd)/inputs
 ROOTFS=; UNIT=; KEYS=; OUT=; WORK=$HOME/techo5-amber-store; STATE=good; LABEL=techo5-store
 APK=${APK:-$HOME/apk/apk.static}
@@ -113,6 +120,9 @@ lf "$LINUX/bootctl" "$R/usr/local/sbin/bootctl" 755
 lf "$LINUX/techo5-lib.sh" "$R/lib/techo5-lib.sh" 644
 lf "$LINUX/rootfs/etc/mdev.conf" "$R/etc/mdev.conf" 644
 lf "$HERE/rescue-profile.sh" "$R/etc/profile.d/techo5-rescue.sh" 644
+# The mainline kernel's firmware and driver helpers, the ThinkSmart View's (/init, mainline_hw).
+lf "$LINUX/thinksmart/thinksmart-firmware" "$R/usr/local/sbin/thinksmart-firmware" 755
+lf "$LINUX/thinksmart/overlay/usr/local/sbin/thinksmart-drivers" "$R/usr/local/sbin/thinksmart-drivers" 755
 install -m 755 "$INPUTS/amber/tinymix" "$INPUTS/amber/tinyplay" "$INPUTS/amber/tinycap" "$INPUTS/amber/i2cseq" "$INPUTS/amber/fblogo" "$INPUTS/amber/abmark" "$R/usr/local/bin/"
 install -D -m 644 "$INPUTS/amber/logo.bin" "$R/usr/share/techo5/boot-logo.bin"
 # The unit's own Lenovo files (unit-files.sh): never in a release, so this image is never published.
@@ -122,6 +132,19 @@ install -m 644 "$UNIT"/wlan/qca_cld/WCNSS_* "$R/lenovo/wlan/qca_cld/"
 # Firmware: /init links modem_a's images (and the WCNSS config) into /run/firmware.
 rm -rf "$R/lib/firmware"
 ln -s /run/firmware "$R/lib/firmware"
+# The mainline kernel, when given (MAINLINE_KERNEL=Image.gz, MAINLINE_DTB=amber-mainline.dtb): lk2nd
+# in boot_a starts it from extlinux/extlinux.conf here; without one it starts the 4.9 boot image.
+if [ -n "${MAINLINE_KERNEL:-}" ]; then
+	install -D -m 644 "$MAINLINE_KERNEL" "$R/extlinux/mainline/Image.gz"
+	install -D -m 644 "$MAINLINE_DTB" "$R/extlinux/mainline/amber.dtb"
+	cat > "$R/extlinux/extlinux.conf" <<EOC
+default techo5
+label techo5
+	kernel /extlinux/mainline/Image.gz
+	fdt /extlinux/mainline/amber.dtb
+	append $MAINLINE_CMDLINE
+EOC
+fi
 echo techo5-rescue > "$R/etc/hostname"
 # Read-only root: what the rescue writes goes to /run.
 rm -rf "$R/etc/dropbear"

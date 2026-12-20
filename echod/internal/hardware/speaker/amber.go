@@ -31,14 +31,14 @@ const amberTrimDB = 0.0
 
 // onAmber picks the Smart Display's value over any other.
 func onAmber[T any](amber, other T) T {
-	if layout.Amber() {
+	if layout.Amber49() {
 		return amber
 	}
 	return other
 }
 
 func init() {
-	if layout.Amber() {
+	if layout.Amber49() {
 		DriverTuning = false
 		periodStep = 1024
 		// The q6 driver takes one of its DSP buffers for every write, so the loop's 768-frame periods
