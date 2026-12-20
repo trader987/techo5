@@ -113,6 +113,9 @@ func (s *Sensor) Start(context.Context) error {
 	if layout.AthenaMainline() {
 		return s.startIIO()
 	}
+	if layout.Amber() {
+		return s.startAmberVCNL4200()
+	}
 	if layout.ThinkSmart() {
 		return s.startVCNL4200()
 	}

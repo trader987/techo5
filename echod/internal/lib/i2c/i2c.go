@@ -97,6 +97,44 @@ func (b *Bus) WriteReg(reg, val uint8) error {
 	return err
 }
 
+// smbusIoctl is struct i2c_smbus_ioctl_data: the same layout on 32- and 64-bit builds (the pointer
+// after the size, padded to its own alignment).
+type smbusIoctl struct {
+	readWrite uint8
+	command   uint8
+	_         [2]byte
+	size      uint32
+	data      uintptr
+}
+
+const (
+	ioctlSMBus    = 0x0720
+	smbusRead     = 1
+	smbusWrite    = 0
+	smbusWordData = 3
+)
+
+// smbusWord runs one SMBus word transfer: the register written and the word read or written in one
+// transaction, with a repeated start, as parts that lose the register index at a stop want.
+func (b *Bus) smbusWord(rw uint8, reg uint8, val uint16) (uint16, error) {
+	var data [34]byte // union i2c_smbus_data
+	data[0], data[1] = byte(val), byte(val>>8)
+	a := smbusIoctl{readWrite: rw, command: reg, size: smbusWordData, data: uintptr(unsafe.Pointer(&data[0]))}
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, b.f.Fd(), ioctlSMBus, uintptr(unsafe.Pointer(&a))); e != 0 {
+		return 0, e
+	}
+	return uint16(data[0]) | uint16(data[1])<<8, nil
+}
+
+// ReadWord reads a 16-bit register, low byte first (SMBus read word).
+func (b *Bus) ReadWord(reg uint8) (uint16, error) { return b.smbusWord(smbusRead, reg, 0) }
+
+// WriteWord writes a 16-bit register, low byte first (SMBus write word).
+func (b *Bus) WriteWord(reg uint8, val uint16) error {
+	_, err := b.smbusWord(smbusWrite, reg, val)
+	return err
+}
+
 // Dump reads a contiguous register range. Registers that error read back as 0xFF with the
 // error recorded, since a partial dump is still useful for diffing.
 func (b *Bus) Dump(first, last uint8) ([]uint8, error) {
