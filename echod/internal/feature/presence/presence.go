@@ -291,7 +291,7 @@ func (f *Feature) Run(ctx context.Context) error {
 // shutter), and asks again after a while in the second case.
 func (f *Feature) watch(ctx context.Context) {
 	if byNear() {
-		f.watchNear(ctx)
+		f.watchNear(ctx, nil)
 		return
 	}
 	saidOff := false
@@ -318,6 +318,11 @@ func (f *Feature) watch(ctx context.Context) {
 				continue
 			}
 			stop()
+			if openNear != nil && camera.Blocked() {
+				// The privacy switch or the lens cover: the proximity sensor watches until they let go.
+				f.watchNear(ctx, func() bool { return !camera.Blocked() })
+				continue
+			}
 			if errCameraOff != nil && errors.Is(err, errCameraOff) && !saidOff {
 				// Said once until the camera comes: the retry below asks again every few seconds.
 				slog.Info("presence: the panel's camera is off; motion, person and turning the screen on for somebody near need Camera streaming switched on in Home Assistant")

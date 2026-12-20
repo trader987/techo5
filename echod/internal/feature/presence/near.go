@@ -18,6 +18,9 @@ import (
 // again as somebody comes up to it and, with Screen off when nobody is near, put out after.
 //
 // Gestures and the sensitivity are the camera's and are not offered with it.
+//
+// A board with both (the Smart Display 8 on the mainline kernel) watches with the camera, and with the
+// proximity sensor while the camera is held off by the privacy switch or its lens cover.
 
 // nearSensor is an open proximity sensor: read is its reading now, higher the nearer.
 type nearSensor interface {
@@ -42,10 +45,10 @@ func byNear() bool { return openNear != nil && !camera.Available() }
 // proximity sensor.
 func Available() bool { return camera.Available() || byNear() }
 
-// watchNear reads the proximity sensor until the switch goes off or ctx ends; one that cannot be opened
-// or read is asked again after retry.
-func (f *Feature) watchNear(ctx context.Context) {
-	for On() && ctx.Err() == nil {
+// watchNear reads the proximity sensor until the switch goes off, ctx ends or until (nil for never)
+// says to stop; one that cannot be opened or read is asked again after retry.
+func (f *Feature) watchNear(ctx context.Context, until func() bool) {
+	for On() && ctx.Err() == nil && (until == nil || !until()) {
 		s, err := openNear()
 		if err != nil {
 			slog.Warn("presence: the proximity sensor is not available", "err", err)
@@ -54,7 +57,7 @@ func (f *Feature) watchNear(ctx context.Context) {
 			}
 			continue
 		}
-		err = f.readNear(ctx, s)
+		err = f.readNear(ctx, s, until)
 		_ = s.close()
 		if err == nil {
 			return
@@ -66,8 +69,8 @@ func (f *Feature) watchNear(ctx context.Context) {
 	}
 }
 
-// readNear reads s until the switch goes off, ctx ends or a read fails (returned).
-func (f *Feature) readNear(ctx context.Context, s nearSensor) error {
+// readNear reads s until the switch goes off, ctx ends, until says to stop or a read fails (returned).
+func (f *Feature) readNear(ctx context.Context, s nearSensor, until func() bool) error {
 	now := time.Now()
 	f.mu.Lock()
 	f.watching, f.watchFrom = true, now
@@ -92,6 +95,9 @@ func (f *Feature) readNear(ctx context.Context, s nearSensor) error {
 				return nil
 			}
 		case at := <-tick.C:
+			if until != nil && until() {
+				return nil
+			}
 			n, err := s.read()
 			if err != nil {
 				return err
