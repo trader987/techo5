@@ -28,7 +28,7 @@ import (
 )
 
 func init() {
-	if camera.Available() {
+	if Available() {
 		component.Register(component.Device, Get(), component.Order(83))
 	}
 }
@@ -123,6 +123,9 @@ func Get() *Feature {
 func (f *Feature) Name() string { return "presence" }
 
 func (f *Feature) Entities() []esphome.Entity {
+	if !camera.Available() {
+		return []esphome.Entity{f.sw, f.offNum, f.sensor} // a proximity sensor: no gestures, no sensitivity
+	}
 	return []esphome.Entity{f.sw, f.offNum, f.sensNum, f.gestSw, f.sensor}
 }
 
@@ -136,8 +139,7 @@ func (f *Feature) Restore(c config.Config) {
 
 // On is whether the camera watches the room at all: for somebody near, or for gestures.
 func On() bool {
-	p := config.Get().Presence
-	return (p.On || p.Gestures) && camera.Available()
+	return on(config.Get().Presence)
 }
 
 // GestureEvent is the event a gesture puts on Home Assistant's bus, with the gesture's name and the
@@ -288,6 +290,10 @@ func (f *Feature) Run(ctx context.Context) error {
 // watch reads the camera until the switch goes off or the camera is taken away (the mute, the
 // shutter), and asks again after a while in the second case.
 func (f *Feature) watch(ctx context.Context) {
+	if byNear() {
+		f.watchNear(ctx)
+		return
+	}
 	saidOff := false
 	for On() && ctx.Err() == nil {
 		// Listening from before the ask: a mute button held between a refusal and the listening
