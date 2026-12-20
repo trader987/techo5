@@ -43,6 +43,11 @@ $BB mount -t tmpfs -o mode=0755 tmpfs /dev
 $BB mdev -s
 exec > /dev/kmsg 2>&1
 
+# --- The boot logo: the stock bootloader paints nothing, so the screen would stay black until the
+# daemon draws, half a minute after power on. fblogo holds /dev/fb0 (the panel goes dark without a
+# holder) until the daemon has it. Unblanking here also has Himax's driver register the touchscreen.
+/usr/local/bin/fblogo /usr/share/techo5/boot-logo.bin 90 2>/dev/null
+
 STEP=0
 crumb() {
 	STEP=$((STEP+1))
