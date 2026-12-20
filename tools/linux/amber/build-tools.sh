@@ -1,6 +1,6 @@
 #!/bin/bash
 # build-tools.sh — the static armv7 tools the amber store's /init uses, into inputs/amber/ (mkstore.sh
-# takes them from there): tinyalsa 1.1.1's tinymix, tinyplay and tinycap, i2cseq, and fblogo with the boot logo (mklogo.py)
+# takes them from there): tinyalsa 1.1.1's tinymix, tinyplay and tinycap, i2cseq, fblogo with the boot logo (mklogo.py), and abmark
 # (tools/linux/sparrow/i2cseq.c). Built with zig in an alpine:3.21 container, so the host needs only
 # Docker. tinyalsa 1.1.1 is the one the sparrow port uses; its tinymix miscounts its arguments when
 # given -D, so the scripts call `tinymix set` without it.
@@ -22,6 +22,7 @@ for u in tinymix tinyplay tinycap; do
 done
 $CC -include string.h -o /out/i2cseq /sparrow/i2cseq.c
 $CC -o /out/fblogo /amber/fblogo.c
+$CC -o /out/abmark /amber/abmark.c
 python3 /amber/mklogo.py /logo/TECHO5_logo.png /out/logo.bin
 chown "$HOST_UID:$HOST_GID" /out/* /cache -R
 IN

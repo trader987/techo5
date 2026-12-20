@@ -8,7 +8,7 @@
 #
 # <unit files> is unit-files.sh's output for this unit (the WCNSS config, the mixer defaults, the
 # amplifier table): it goes to /lenovo, so the image is this unit's own and is never published. Inputs
-# beyond the Show's: tinymix, tinyplay, tinycap, i2cseq and fblogo (with logo.bin), static armv7 (build-tools.sh, into
+# beyond the Show's: tinymix, tinyplay, tinycap, i2cseq, fblogo (with logo.bin) and abmark, static armv7 (build-tools.sh, into
 # inputs/amber/).
 #
 # <workdir> must not be on a tmpfs: apk 2.14 then refuses the local wpa_supplicant 2.9 packages.
@@ -64,7 +64,7 @@ PART_MIB=${PART_MIB:-512}
 for f in wlan/qca_cld/WCNSS_qcom_cfg.ini wlan/qca_cld/WCNSS_cfg.dat mixer-defaults.txt amp-registers.bin silence.wav; do
 	[ -s "$UNIT/$f" ] || { echo "mkstore: $UNIT/$f missing (unit-files.sh)" >&2; exit 1; }
 done
-for f in amber/tinymix amber/tinyplay amber/tinycap amber/i2cseq amber/fblogo; do
+for f in amber/tinymix amber/tinyplay amber/tinycap amber/i2cseq amber/fblogo amber/abmark; do
 	[ -x "$INPUTS/$f" ] || { echo "mkstore: $INPUTS/$f missing (build-tools.sh)" >&2; exit 1; }
 done
 case "$STATE" in good|"trial "[0-9]) ;; *) echo "mkstore: slot state must be good or 'trial N'" >&2; exit 1;; esac
@@ -113,7 +113,7 @@ lf "$LINUX/bootctl" "$R/usr/local/sbin/bootctl" 755
 lf "$LINUX/techo5-lib.sh" "$R/lib/techo5-lib.sh" 644
 lf "$LINUX/rootfs/etc/mdev.conf" "$R/etc/mdev.conf" 644
 lf "$HERE/rescue-profile.sh" "$R/etc/profile.d/techo5-rescue.sh" 644
-install -m 755 "$INPUTS/amber/tinymix" "$INPUTS/amber/tinyplay" "$INPUTS/amber/tinycap" "$INPUTS/amber/i2cseq" "$INPUTS/amber/fblogo" "$R/usr/local/bin/"
+install -m 755 "$INPUTS/amber/tinymix" "$INPUTS/amber/tinyplay" "$INPUTS/amber/tinycap" "$INPUTS/amber/i2cseq" "$INPUTS/amber/fblogo" "$INPUTS/amber/abmark" "$R/usr/local/bin/"
 install -D -m 644 "$INPUTS/amber/logo.bin" "$R/usr/share/techo5/boot-logo.bin"
 # The unit's own Lenovo files (unit-files.sh): never in a release, so this image is never published.
 install -d -m 755 "$R/lenovo" "$R/lenovo/wlan" "$R/lenovo/wlan/qca_cld"

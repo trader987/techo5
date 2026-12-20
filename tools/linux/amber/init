@@ -127,6 +127,13 @@ echo /sbin/mdev > /proc/sys/kernel/hotplug
 /usr/local/bin/fblogo /usr/share/techo5/boot-logo.bin 90 2>/dev/null
 crumb "logo painted"
 
+# --- A/B: mark the slot that booted as successful, as Android's update_verifier did. The bootloader
+# keeps the A/B state in the GPT; flashing boot_X clears "successful", and until it is set again every
+# boot may take a try, and with none left the bootloader marks the slot unbootable and starts the other
+# one (stock Android Things on B). A boot that got this far has a working boot chain. abmark sets only
+# that one bit, in the two GPT copies the bootloader updates, and writes nothing when it is set.
+crumb "abmark: $(/usr/local/bin/abmark 2>&1 | $BB tail -n 1)"
+
 # --- The audio DSP: Android's init started it (boot_adsp); the sound card registers once it is up.
 echo 1 > /sys/kernel/boot_adsp/boot 2>/dev/null
 n=0; while [ $n -lt 30 ] && ! grep -q msm8953 /proc/asound/cards 2>/dev/null; do sleep 1; n=$((n+1)); done
