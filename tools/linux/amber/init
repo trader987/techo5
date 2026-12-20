@@ -43,11 +43,6 @@ $BB mount -t tmpfs -o mode=0755 tmpfs /dev
 $BB mdev -s
 exec > /dev/kmsg 2>&1
 
-# --- The boot logo: the stock bootloader paints nothing, so the screen would stay black until the
-# daemon draws, half a minute after power on. fblogo holds /dev/fb0 (the panel goes dark without a
-# holder) until the daemon has it. Unblanking here also has Himax's driver register the touchscreen.
-/usr/local/bin/fblogo /usr/share/techo5/boot-logo.bin 90 2>/dev/null
-
 STEP=0
 crumb() {
 	STEP=$((STEP+1))
@@ -123,6 +118,14 @@ cp $LEN/wlan/qca_cld/WCNSS_* $FW/wlan/qca_cld/ 2>/dev/null || crumb "firmware: n
 # is not under /oem/firmware is taken from /lib/firmware, the store's link to /run/firmware. The slot
 # names /run/firmware itself (FIRMWARE_PATH, device.conf).
 echo /sbin/mdev > /proc/sys/kernel/hotplug
+
+# --- The boot logo: the stock bootloader paints nothing, so the screen would stay black until the
+# daemon draws, half a minute after power on. fblogo holds /dev/fb0 (the panel goes dark without a
+# holder) until the daemon has it. Not before the line above: the panel's first unblank has Himax's
+# touch driver ask for firmware, and with no hotplug helper to answer, the unblank waited out the
+# loader's 60 s (2026-12-20: the logo painted first thing, /init went on at 70 s).
+/usr/local/bin/fblogo /usr/share/techo5/boot-logo.bin 90 2>/dev/null
+crumb "logo painted"
 
 # --- The audio DSP: Android's init started it (boot_adsp); the sound card registers once it is up.
 echo 1 > /sys/kernel/boot_adsp/boot 2>/dev/null
