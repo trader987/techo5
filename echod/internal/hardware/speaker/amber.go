@@ -14,8 +14,10 @@ import "github.com/HuskerMinion/techo5/echod/internal/layout"
 // plays Lenovo's register table into it over I2C while I2S runs, as Lenovo's OEM app did, before the
 // daemon starts. It keeps playing across streams stopping and starting after that (checked on the
 // unit 2026-12-20). The table carries Lenovo's tuning and its own level, so there is no driver tuning
-// and no hardware volume: the curve is applied in software, 10 dB under the card, since a -20 dBFS
-// tone already played loud on the unit.
+// and no hardware volume: the curve is applied in software, up to the card's full scale. The table
+// leaves the amplifier's own volume at 0 dB (0x3d, 0x3e = 0x30) and its DSP carries Lenovo's limiter,
+// so full scale is the loudest Android played; 10 dB under it, as on the Smart Clock, was too quiet
+// at three quarters (2026-12-20).
 //
 // The card is sent 16 bits at 48 kHz, which played cleanly. The vendor kernel's front end refuses a
 // period under 1024 frames (256 to 768 fail to open; 1024, 1536 and 2048 play, measured 2026-12-20),
@@ -25,7 +27,7 @@ var amberRoutes = []kctl{
 	{name: "QUAT_MI2S_RX Audio Mixer MultiMedia1", level: 1},
 }
 
-const amberTrimDB = -10.0
+const amberTrimDB = 0.0
 
 // onAmber picks the Smart Display's value over any other.
 func onAmber[T any](amber, other T) T {
