@@ -58,3 +58,31 @@ func TestFullStartWaitsForTheWholeRing(t *testing.T) {
 		t.Errorf("silence %d/%d, proto %d, want zeros", sw.silenceThreshold, sw.silenceSize, sw.proto)
 	}
 }
+
+// WholePeriods hands the driver whole periods only, whatever the writes' sizes: three writes of
+// three quarters of a period are two periods handed over and half of one held, counted in the delay.
+func TestWholePeriodsHandsOnlyWholePeriods(t *testing.T) {
+	var got []int
+	p := &Playback{cfg: Config{PeriodSize: 4, WholePeriods: true}, frameBytes: 4}
+	p.out = func(b []byte) (int, error) { got = append(got, len(b)); return len(b), nil }
+	for i := 0; i < 3; i++ {
+		buf := make([]byte, 3*4) // 3 frames
+		if n, err := p.Write(buf); err != nil || n != len(buf) {
+			t.Fatalf("write %d: %d, %v", i, n, err)
+		}
+	}
+	if len(got) != 2 || got[0] != 16 || got[1] != 16 {
+		t.Errorf("handed over %v, want two periods of 16 bytes", got)
+	}
+	if p.pending() != 1 {
+		t.Errorf("pending %d frames, want 1", p.pending())
+	}
+	// A write of several periods at once is handed over a period at a time.
+	got = nil
+	if _, err := p.Write(make([]byte, 11*4)); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || p.pending() != 0 {
+		t.Errorf("handed over %v with %d pending, want three periods and none", got, p.pending())
+	}
+}

@@ -83,6 +83,8 @@ func openStream(m *alsa.Mixer, f cardFormat) (*alsa.Playback, error) {
 		PeriodSize: hwPeriod(period * f.rate / Rate),
 		Periods:    max(periods, minPeriods),
 		StartFull:  startFull,
+		// The write loop's periods into whole periods of the card's, where its driver wants that.
+		WholePeriods: wholePeriods,
 	}
 	pb, err := alsa.OpenPlayback(opened.card, opened.device, cfg)
 	if err != nil && ringFallback.periods > 0 {
@@ -102,6 +104,10 @@ var ringFallback struct{ period, periods int }
 // periodStep, where a board sets it, is what its card takes periods in multiples of: the ring's period
 // is the player's rounded up to it. Zero on every Echo, whose cards take the player's own.
 var periodStep int
+
+// wholePeriods, where a board sets it, has the stream hand its driver whole periods of the card's only
+// (alsa.Config.WholePeriods): a driver that takes a buffer of its own for every write (Qualcomm's q6).
+var wholePeriods bool
 
 // minPeriods, where a board of this build sets it, is the fewest periods the playback ring may have.
 var minPeriods int

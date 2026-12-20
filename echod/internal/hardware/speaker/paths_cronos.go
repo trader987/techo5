@@ -45,7 +45,7 @@ const (
 // athena on TECHO5's mainline kernels has no such fault, and its pcmC0D1c is the microphones' capture
 // (an older tools/linux/athena kernel) or the echo reference (DL1_AWB_Record), so nothing is held
 // there. Nor on the Skylight, which has no MediaTek AFE.
-var DRAMHold = onSparrow("", onThinkSmart("", onSkylight("", onMainline("", cronosDRAMHold(layout.ShowMainline())))))
+var DRAMHold = onAmber("", onSparrow("", onThinkSmart("", onSkylight("", onMainline("", cronosDRAMHold(layout.ShowMainline()))))))
 
 // startFull starts the stream only once the whole ring is written, at open and after every underrun.
 //
@@ -116,6 +116,9 @@ func boardInit() []kctl {
 	}
 	if layout.ThinkSmart() {
 		return thinkSmartInit
+	}
+	if layout.Amber() {
+		return amberRoutes
 	}
 	if layout.Skylight() {
 		return skylightInit
@@ -204,13 +207,13 @@ var athenaMainlineRoutes = []kctl{
 
 // openSequence is written before the playback device is opened: athena's mainline routes, and nothing
 // on any other Show.
-var openSequence = onSparrow(sparrowOpen, onThinkSmart(thinkSmartRoutes, onMainline(athenaMainlineRoutes, nil)))
+var openSequence = onAmber(amberRoutes, onSparrow(sparrowOpen, onThinkSmart(thinkSmartRoutes, onMainline(athenaMainlineRoutes, nil))))
 
 // PlaybackDevice is the playback PCM: the AFE's DL1 into the codec on the Show 5s and crown, and on
 // athena "I2S0DL1_PLayback", the AFE's DL1 into the TAS5805M (hw:0,7). On athena's mainline kernel
 // DL1 is the card's first front end, Playback_1 (hw:0,0). The Skylight's simple-audio-card has one
 // playback device, hw:0,0.
-var PlaybackDevice = onSparrow(4, onThinkSmart(0, onSkylight(0, onMainline(0, cronosPlaybackDevice(layout.ShowMainline())))))
+var PlaybackDevice = onAmber(0, onSparrow(4, onThinkSmart(0, onSkylight(0, onMainline(0, cronosPlaybackDevice(layout.ShowMainline()))))))
 
 // hwRate is the rate the card runs at. Everything up to the card works at Rate; athena's amplifier
 // runs at 96 kHz, as Fire OS runs it (AFE.cfg: "Speakers SamplingRate" 48000, "SpeakerHw
@@ -232,7 +235,7 @@ const athenaRingMax = 24576
 // was barely audible, so athena now plays at crown's level: the same volume curves in front of the
 // same Crown tuning set, nothing trimmed. The amplifier's own protection (its -9.5 dB analog gain and
 // the DSP limiter Amazon's driver loads) is untouched, and athenaTrimDB stays a cut, never a boost.
-var hwTrimDB = onSparrow(sparrowTrimDB, onAthena(athenaTrimDB, 0))
+var hwTrimDB = onAmber(amberTrimDB, onSparrow(sparrowTrimDB, onAthena(athenaTrimDB, 0)))
 
 const athenaTrimDB = 0.0
 
@@ -249,7 +252,7 @@ var softRef = softRefHere()
 
 func softRefHere() bool {
 	return layout.AthenaMainline() || layout.Show5() || layout.Crown() || layout.ThinkSmart() || layout.Sparrow() ||
-		layout.Ivy()
+		layout.Ivy() || layout.Amber()
 }
 
 // onMainline picks the value for athena on TECHO5's mainline kernel over any other.

@@ -83,6 +83,9 @@ crown) T5_PRODUCT=${T5_PRODUCT:-Echo Show 8 Linux} ;;
 esac
 
 t5_usb_acm() {
+	# USB_GADGET=off (device.conf: amber): a board whose kernel hangs when a computer enumerates a gadget
+	# on its port, so none is ever bound there.
+	[ "${USB_GADGET:-}" = off ] && { log "usb: no gadget on this board (USB_GADGET=off)"; return 0; }
 	A=/sys/class/android_usb/android0
 	G=/sys/kernel/config/usb_gadget/g1
 	if [ -d $A ]; then

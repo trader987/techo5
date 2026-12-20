@@ -151,6 +151,12 @@ type Config struct {
 	// StartFull holds a playback stream back until its whole ring is written, at open and again after
 	// every underrun. Without it the kernel starts the stream on the first frames written.
 	StartFull bool
+	// WholePeriods hands a playback stream's driver whole periods only: what a Write leaves of a period
+	// is held until the next Write completes it. Qualcomm's vendor q6 driver (msm-pcm-q6-v2) takes one
+	// of its DSP buffers for every write the kernel passes it, however short, so writes shorter than a
+	// period run out of buffers before a StartFull ring is full and the next one times out
+	// (ETIMEDOUT, after 5 s): the Lenovo Smart Display 8, 2026-12-20.
+	WholePeriods bool
 }
 
 // Capture is an open PCM capture stream.

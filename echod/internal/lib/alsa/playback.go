@@ -64,6 +64,10 @@ type Playback struct {
 	started    bool
 	// full is whether the kernel took StartFull: the stream starts once the ring is written.
 	full bool
+	// pend is what has been written of a period not yet handed to the driver (Config.WholePeriods),
+	// and out is what hands frames to it: writeFrames, or a test's own.
+	pend []byte
+	out  func([]byte) (int, error)
 }
 
 // OpenPlayback configures a playback stream. The hardware starts itself on the first write, or once
@@ -120,12 +124,14 @@ func OpenPlayback(card, device int, cfg Config) (*Playback, error) {
 		return nil, fmt.Errorf("prepare: %w", err)
 	}
 
-	return &Playback{
+	pb := &Playback{
 		f:          f,
 		cfg:        cfg,
 		frameBytes: cfg.Channels * cfg.Bits / 8,
 		full:       full,
-	}, nil
+	}
+	pb.out = pb.writeFrames
+	return pb, nil
 }
 
 // StartsFull is whether the stream waits for a full ring before it starts, which is what
@@ -160,8 +166,57 @@ func (p *Playback) FrameBytes() int { return p.frameBytes }
 
 // Write plays whole frames, blocking until the hardware has room. On underrun the stream is
 // re-prepared and the call reports it, since a gap in playback is worth knowing about. With
-// StartFull the kernel starts the stream itself when the write that fills the ring lands.
+// StartFull the kernel starts the stream itself when the write that fills the ring lands. With
+// WholePeriods it takes all of buf and hands the driver only whole periods, blocking on those.
 func (p *Playback) Write(buf []byte) (int, error) {
+	if p.cfg.WholePeriods && p.cfg.PeriodSize > 0 {
+		return p.writeWhole(buf)
+	}
+	return p.hand(buf)
+}
+
+// hand gives buf to out, or to the driver where nothing set out.
+func (p *Playback) hand(buf []byte) (int, error) {
+	if p.out != nil {
+		return p.out(buf)
+	}
+	return p.writeFrames(buf)
+}
+
+// writeWhole adds buf to the period being gathered and hands the driver each one it completes. On an
+// error the gathered frames are dropped with it, as the driver drops a ring on underrun.
+func (p *Playback) writeWhole(buf []byte) (int, error) {
+	per := p.cfg.PeriodSize * p.frameBytes
+	if cap(p.pend) < per {
+		p.pend = make([]byte, 0, per)
+	}
+	n := len(buf)
+	for len(buf) > 0 {
+		k := min(per-len(p.pend), len(buf))
+		p.pend = append(p.pend, buf[:k]...)
+		buf = buf[k:]
+		if len(p.pend) < per {
+			break
+		}
+		_, err := p.hand(p.pend)
+		p.pend = p.pend[:0]
+		if err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
+}
+
+// pending is how many frames Write holds that the driver has not been given (WholePeriods).
+func (p *Playback) pending() int {
+	if p.frameBytes == 0 {
+		return 0
+	}
+	return len(p.pend) / p.frameBytes
+}
+
+// writeFrames hands buf to the driver.
+func (p *Playback) writeFrames(buf []byte) (int, error) {
 	frames := len(buf) / p.frameBytes
 	if frames == 0 {
 		return 0, fmt.Errorf("buffer smaller than one frame (%d bytes)", p.frameBytes)
@@ -202,11 +257,21 @@ func (p *Playback) Delay() (int, error) {
 	if err := ioctl(p.f.Fd(), ioctlDelay, unsafe.Pointer(&d)); err != nil {
 		return 0, err
 	}
-	return d, nil
+	return d + p.pending(), nil
 }
 
-// Drain waits for buffered audio to finish playing.
-func (p *Playback) Drain() error { return ioctlArgless(p.f.Fd(), ioctlDrain) }
+// Drain waits for buffered audio to finish playing, a period still being gathered (WholePeriods)
+// handed over first, short as it is.
+func (p *Playback) Drain() error {
+	if len(p.pend) > 0 {
+		b := p.pend
+		p.pend = p.pend[:0]
+		if _, err := p.hand(b); err != nil {
+			return err
+		}
+	}
+	return ioctlArgless(p.f.Fd(), ioctlDrain)
+}
 
 func (p *Playback) Close() error {
 	_ = ioctlArgless(p.f.Fd(), ioctlDrop)
