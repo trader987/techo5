@@ -101,6 +101,9 @@ func boardSensor() sensorSpec {
 	if layout.Ivy() {
 		return ivySensor
 	}
+	if layout.AmberMainline() {
+		return amberSensor
+	}
 	return pickSensor(hasOV9734())
 }
 
