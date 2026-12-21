@@ -37,7 +37,21 @@ func onAmber[T any](amber, other T) T {
 	return other
 }
 
+// amberSpeakerCurve is the speaker's volume curve on the Smart Display, on either kernel. Nothing
+// in hardware turns it down (the table leaves the amplifier at 0 dB, and on mainline the driver's
+// volume is not written), so the curve is the whole range, and the common one's first step, -45 dB,
+// was too loud for a quiet room at night (2026-12-21). The bottom nine steps go down to -60 dB
+// instead, evenly, and from step 10 the curve is the common one.
+var amberSpeakerCurve = [VolumeSteps + 1]float64{
+	-90, -60, -56.8, -53.7, -50.5, -47.3, -44.2, -41, -37.8, -34.7,
+	-31.5, -30, -28.5, -27, -25.5, -24, -22.8, -21.6, -20.4, -19.2,
+	-18, -16.8, -15.6, -14.4, -13.2, -12, -10.8, -9.6, -8.4, -7.2, -6,
+}
+
 func init() {
+	if layout.Amber() {
+		volumeCurves[OutputSpeaker] = amberSpeakerCurve
+	}
 	if layout.Amber49() {
 		DriverTuning = false
 		periodStep = 1024
