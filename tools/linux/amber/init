@@ -154,6 +154,17 @@ mainline_hw() {
 	echo '{"wlan": "amber-qwlan30"}' > $SRC/verinfo/ver_info.txt
 	FIRMWARE=/nonexistent sh /usr/local/sbin/thinksmart-firmware $FW $SRC 2>&1 | while read -r l; do crumb "firmware: $l"; done
 	[ -s $LEN/amp-registers.bin ] && ln -sf $LEN/amp-registers.bin $FW/tas5805m_dsp_lenovo_amber.bin
+	# The Adreno 506's firmware, which the msm driver loads at the GPU's first open (echod's helper), and
+	# its zap shader under the name the device tree gives it. Copied, not linked: the GPU is opened
+	# from the slot, where the store's /lenovo is /store/lenovo, and the loader resolves a link there.
+	if [ -s $LEN/gpu/a530_pm4.fw ]; then
+		Z=$FW/qcom/msm8953/lenovo/cd-18781y
+		mkdir -p $Z
+		for f in $LEN/gpu/a5*.fw*; do cp $f $FW/qcom/; done
+		for f in $LEN/gpu/a506_zap.*; do cp $f $Z/; done
+	else
+		crumb "firmware: no GPU firmware in $LEN/gpu; the screen is drawn on the cores"
+	fi
 	printf %s $FW > /sys/module/firmware_class/parameters/path
 
 	crumb "abmark: $(/usr/local/bin/abmark 2>&1 | $BB tail -n 1)"

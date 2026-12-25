@@ -16,6 +16,8 @@
 #   <outdir>/amp-registers.bin    the amplifier table
 #   <outdir>/silence.wav          4 s of silence: the amplifier wants I2S clocks running while its
 #                                 table goes in
+#   <outdir>/gpu/                 the Adreno 506's firmware (a530_pm4.fw, a530_pfp.fw, a530v3_gpmu.fw2,
+#                                 a506_zap.mdt, .b00-.b02), for the mainline kernel's msm driver
 #
 # The Wi-Fi and DSP firmware stays on modem_a, which /init mounts read-only as it is.
 set -euo pipefail
@@ -55,4 +57,15 @@ w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
 w.writeframes(bytes(48000 * 4 * 4))
 w.close()
 PY
+# The GPU's firmware (Qualcomm's, signed for this SoC: the zap shader is checked by TrustZone), from
+# the image's /etc/firmware, where Android's kgsl took it.
+mkdir -p "$OUT/gpu"
+for f in a530_pm4.fw a530_pfp.fw a530v3_gpmu.fw2 a506_zap.mdt a506_zap.b00 a506_zap.b01 a506_zap.b02; do
+	for root in /system /; do
+		debugfs -R "dump $root/etc/firmware/$f $OUT/gpu/$f" "$SYS" >/dev/null 2>&1
+		[ -s "$OUT/gpu/$f" ] && break
+	done
+	[ -s "$OUT/gpu/$f" ] || { echo "unit-files: no $f in $SYS" >&2; exit 1; }
+done
+say "GPU firmware: $(ls "$OUT/gpu" | wc -l) files"
 say "done: $OUT"

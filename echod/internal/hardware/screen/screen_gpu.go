@@ -47,8 +47,8 @@ type gpuState struct {
 // can. Where the root filesystem carries a helper the canvas is the shared one even when the helper
 // does not answer now, so a later retry can take the panel with it.
 func (d *Device) useGPU() {
-	// The helper lays the canvas on the panel its own way and knows nothing of a panel turned over.
-	if !gpu.Installed() || turnedOver {
+	// The helper turns a panel turned over only with a quarter turn of the canvas (the amber's).
+	if !gpu.Installed() || (turnedOver && !rotated) {
 		return
 	}
 	w, h := d.canvas.Rect.Dx(), d.canvas.Rect.Dy()
@@ -57,6 +57,7 @@ func (d *Device) useGPU() {
 		slog.Warn("screen: no canvas for the GPU; drawing on the cores", "err", err)
 		return
 	}
+	disp.SetTurnedOver(turnedOver)
 	copy(canvas.Pix, d.canvas.Pix)
 	d.canvas = canvas
 	d.gpuPath.disp = disp

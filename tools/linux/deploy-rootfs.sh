@@ -318,11 +318,12 @@ case "$board" in ""|athena|cronos618|checkers618|rook618)
 	echo "== vendor wake: pryon_stream sha256 $(sha256sum "$P" | cut -d' ' -f1)"
 	;;
 esac
-# athena's, the Skylight's, the 6.18 Show 5s' (cronos618, checkers618) and the 6.18 Echo Spot's (rook618, the same
-# MT8163 Mali-T720 under panfrost) GPU helper and the lean Mesa it loads (tools/gpu/build.sh and
-# tools/linux/build-mesa.sh, both armv7): with them echod draws the screen on the Mali-G72, G52 or T720 where the kernel has panfrost, and on the cores
+# athena's, the Skylight's, the 6.18 Show 5s' (cronos618, checkers618), the 6.18 Echo Spot's (rook618, the same
+# MT8163 Mali-T720 under panfrost) and the Smart Display 8's (amber: Adreno 506 under freedreno, mainline) GPU helper
+# and the lean Mesa it loads (tools/gpu/build.sh and tools/linux/build-mesa.sh, both armv7): with them echod draws the
+# screen on the Mali-G72, G52, T720 or Adreno 506 where the kernel has panfrost or msm, and on the cores
 # where it has not (hardware/screen). Shipped when both are there; one without the other is a mistake.
-if [ "$board" = athena ] || [ "$board" = skylight ] || [ "$board" = cronos618 ] || [ "$board" = checkers618 ] || [ "$board" = rook618 ]; then
+if [ "$board" = athena ] || [ "$board" = skylight ] || [ "$board" = cronos618 ] || [ "$board" = checkers618 ] || [ "$board" = rook618 ] || [ "$board" = amber ]; then
 	G=$ROOT/bin/techo5-gpu-arm M=$ROOT/bin/techo5-mesa-arm.tar.gz
 	if [ -e "$G" ] && [ -e "$M" ]; then
 		# An ELF32 for ARM (class 1, e_machine 40), like the rest of the userspace
