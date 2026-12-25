@@ -27,7 +27,8 @@ type players interface {
 	stopVideo(id uint64)
 	seekVideo(id uint64, to time.Duration) error
 
-	playAudio(url string, t *media.Title)
+	// playAudio plays url from from in, as the track started with t.
+	playAudio(url string, t *media.Title, from time.Duration)
 	// audioNamed is what the track started with t is doing while it is loaded (media.Stream.Named).
 	audioNamed(t *media.Title) (paused, heard bool, at time.Duration, ok bool)
 	pauseAudio()
@@ -57,7 +58,9 @@ func (devicePlayers) seekVideo(id uint64, to time.Duration) error {
 // errNotSeekable is a video that cannot be moved through: a live stream, one that says no length.
 var errNotSeekable = errors.New("this video cannot be moved through")
 
-func (devicePlayers) playAudio(url string, t *media.Title) { media.Get().PlayNamed(url, t) }
+func (devicePlayers) playAudio(url string, t *media.Title, from time.Duration) {
+	media.Get().PlayNamedAt(url, t, from)
+}
 func (devicePlayers) audioNamed(t *media.Title) (bool, bool, time.Duration, bool) {
 	return media.Get().Named(t)
 }
@@ -77,6 +80,7 @@ type played struct {
 	kind  string
 	vid   uint64       // a video's id in the video player
 	title *media.Title // an audio track's, the same pointer the media player holds while it is loaded
+	url   string       // an audio track's address, played again from elsewhere in it by media.seek
 
 	// last is what it was doing when last looked at, whose position its end says; final is how it
 	// ended, once it has, set once. Both under the device's mu.
@@ -125,12 +129,17 @@ func (d *device) Media(id, op string, p addonapi.MediaPlay) (string, error) {
 			return "", nil
 		}
 	}
-	if op == addonapi.OpMediaSeek {
-		return "", addonapi.Errorf(addonapi.CodeBadRequest, "media.seek moves a video the add-on started, while it plays")
-	}
 	if audLive {
 		if _, _, _, ok := pl.audioNamed(aud.title); ok {
 			switch op {
+			case addonapi.OpMediaSeek:
+				// Played again from there, as the same media: under a title of its own, so the end
+				// of the track it replaces is no one's (audioEnded finds no media by the old one).
+				t := *aud.title
+				d.mu.Lock()
+				aud.title = &t
+				d.mu.Unlock()
+				pl.playAudio(aud.url, &t, time.Duration(p.StartMs)*time.Millisecond)
 			case addonapi.OpMediaPause:
 				pl.pauseAudio()
 			case addonapi.OpMediaResume:
@@ -142,6 +151,9 @@ func (d *device) Media(id, op string, p addonapi.MediaPlay) (string, error) {
 			}
 			return "", nil
 		}
+	}
+	if op == addonapi.OpMediaSeek {
+		return "", addonapi.Errorf(addonapi.CodeBadRequest, "media.seek moves a video or audio the add-on started, while it plays")
 	}
 	return "", addonapi.Errorf(addonapi.CodeBadRequest, "nothing the add-on started is playing")
 }
@@ -181,7 +193,7 @@ func (d *device) start(id string, p addonapi.MediaPlay) (string, error) {
 		if ip := net.ParseIP(strings.Trim(u.Hostname(), "[]")); ip != nil && netguard.Refused(ip) {
 			return "", addonapi.Errorf(addonapi.CodeBadRequest, "media is not played from the device itself")
 		}
-		rec.title = &media.Title{Title: p.Title, Source: name}
+		rec.title, rec.url = &media.Title{Title: p.Title, Subtitle: p.Artist, Source: name}, p.URL
 	}
 	// From the first media.play that is played, not before: a device whose add-ons play nothing has the
 	// players' hooks as they were.
@@ -208,7 +220,7 @@ func (d *device) start(id string, p addonapi.MediaPlay) (string, error) {
 		d.end(id, prev, addonapi.MediaReplaced)
 	}
 	if rec.title != nil {
-		pl.playAudio(p.URL, rec.title)
+		pl.playAudio(p.URL, rec.title, time.Duration(p.StartMs)*time.Millisecond)
 	}
 	return rec.media, nil
 }

@@ -382,8 +382,10 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("a title is at most %d characters", addonapi.MaxTitle)
 		case m.StartMs < 0 || m.StartMs > addonapi.MaxMediaStartMs:
 			return nil, bad("start_ms is between 0 and %d", addonapi.MaxMediaStartMs)
-		case m.StartMs > 0 && m.Kind != addonapi.MediaVideo:
-			return nil, bad("start_ms is only for %q", addonapi.MediaVideo)
+		case utf8.RuneCountInString(m.Artist) > addonapi.MaxTitle || strings.ContainsFunc(m.Artist, control):
+			return nil, bad("an artist is at most %d characters", addonapi.MaxTitle)
+		case m.Artist != "" && m.Kind != addonapi.MediaAudio:
+			return nil, bad("artist is only for %q", addonapi.MediaAudio)
 		case m.AudioURL != "" && m.Kind != addonapi.MediaVideo:
 			return nil, bad("audio_url is only for %q", addonapi.MediaVideo)
 		case m.AudioURL != "" && (len(m.AudioURL) > addonapi.MaxURL || aerr != nil || (au.Scheme != "http" && au.Scheme != "https") || au.Host == ""):
@@ -421,8 +423,8 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("position_ms is between 0 and %d", addonapi.MaxMediaStartMs)
 		}
 		// Moving what already plays is no new sound: allowed in quiet hours, as a pause is. The place
-		// goes to the device as a play's start would (Device.Media).
-		if _, err := s.Device.Media(g.ID, req.Op, addonapi.MediaPlay{Kind: addonapi.MediaVideo, StartMs: m.PositionMs}); err != nil {
+		// goes to the device as a play's start would (Device.Media), for the video or audio that plays.
+		if _, err := s.Device.Media(g.ID, req.Op, addonapi.MediaPlay{StartMs: m.PositionMs}); err != nil {
 			return nil, err
 		}
 		s.MediaChanged(g.ID)

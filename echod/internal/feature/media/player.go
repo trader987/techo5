@@ -1961,9 +1961,12 @@ func (p *Player) Speaking() bool { return p.speaking.Load() }
 // own track and no other (an add-on's audio, feature/addonhost): Loaded is title, the same pointer, for
 // as long as that track is the one loaded. It plays once and ends, is never handed to the music
 // library, and is fetched guarded (Stream.PlayGuarded): never from the device itself.
-func (p *Player) PlayNamed(url string, title *Title) {
+func (p *Player) PlayNamed(url string, title *Title) { p.PlayNamedAt(url, title, 0) }
+
+// PlayNamedAt is PlayNamed from from into the track (Stream.PlayGuardedAt).
+func (p *Player) PlayNamedAt(url string, title *Title, from time.Duration) {
 	p.ours()
-	p.stream.PlayGuarded(url, title)
+	p.stream.PlayGuardedAt(url, title, from)
 }
 
 // Loaded is the title the loaded track was started with, nil when it was given none or nothing is

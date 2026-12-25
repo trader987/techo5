@@ -459,15 +459,18 @@ already costs nothing and is not sent on. States are not saved: set them again a
 `media.play` `{"url": "https://…", "kind": "video", "title": "Step 3", "start_ms": 754000}` plays a
 video full screen (not on a Dot: `unavailable`), or with `"kind": "audio"` audio on the speaker, from
 an http or https address of at most 2048 characters, never from the device itself, loopback or link-local, whatever the name
-resolves to. Its `title` is at most 100 characters, without control characters. Optional `"start_ms"` (`0` to `86400000`, `"video"` only) begins a seekable video that
+resolves to. Its `title` is at most 100 characters, without control characters. Optional `"start_ms"` (`0` to `86400000`) begins a seekable video, or audio, that
 many milliseconds in; a live stream with no length starts where it is. Optional `"audio_url"` (`"video"`
 only), held to what `url` is, is where the sound is when `url` has the picture alone, as a site that
-keeps them apart serves them: both are played together, from the same place. At most 3 at once, then one
+keeps them apart serves them: both are played together, from the same place. Optional `"artist"`
+(`"audio"` only, at most 100 characters) is shown under the title where the device shows what plays.
+Audio the speaker does not decode itself (it does MP3, Ogg, FLAC and WAV), such as AAC in MP4 or HLS,
+and audio started part way in, play through the device's video decoder, on a device that has one. At most 3 at once, then one
 every 30 seconds. It answers `{"media": "7"}`, the id the `media.state` events of what it started
 carry. `media.pause`, `media.resume` and `media.stop` act on what the add-on started, while it is
 still what plays, and on nothing else (`bad_request`). `media.seek` `{"position_ms": 300000}` moves the
-add-on's video there (`0` to `86400000`), the way its seek bar on the screen does, keeping its id; a live
-stream, or audio, is `bad_request`. Seeking is not a `media.play`, and is not counted with them.
+add-on's video there (`0` to `86400000`), the way its seek bar on the screen does, or plays its audio
+again from there, keeping its id; a live stream is `bad_request`. Seeking is not a `media.play`, and is not counted with them.
 `media.play` and `media.resume` are `busy` in
 quiet hours, unless called once within 5 seconds of a tap on the add-on's tile, card or page on this
 device's own screen.

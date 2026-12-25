@@ -213,18 +213,21 @@ func start(ctx context.Context, args []string, decode, sound bool) (*decoder, er
 		d.video = vr
 		cmd.ExtraFiles = []*os.File{vw}
 		closeAfter = append(closeAfter, vw)
-		if sound {
-			ar, aw, err := os.Pipe()
-			if err != nil {
-				vr.Close()
-				vw.Close()
-				return nil, err
+	}
+	// The sound on standard output: beside the picture, or alone (DecodeSound).
+	if sound {
+		ar, aw, err := os.Pipe()
+		if err != nil {
+			for _, f := range closeAfter {
+				f.Close()
 			}
-			growPipe(ar)
-			d.audio = ar
-			cmd.Stdout = aw
-			closeAfter = append(closeAfter, aw)
+			d.closeReads()
+			return nil, err
 		}
+		growPipe(ar)
+		d.audio = ar
+		cmd.Stdout = aw
+		closeAfter = append(closeAfter, aw)
 	}
 	if err := cmd.Start(); err != nil {
 		for _, f := range closeAfter {

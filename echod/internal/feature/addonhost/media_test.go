@@ -2,6 +2,7 @@ package addonhost
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,8 @@ type fakePlayers struct {
 	seq    uint64
 	vid    video.State
 	audio  *media.Title
+	url    string        // the loaded track's address
+	from   time.Duration // and where in it it was started
 	paused bool
 	heard  bool
 	at     time.Duration
@@ -90,10 +93,10 @@ func (f *fakePlayers) videoEnds() {
 	f.fire(false)
 }
 
-func (f *fakePlayers) playAudio(_ string, t *media.Title) {
+func (f *fakePlayers) playAudio(url string, t *media.Title, from time.Duration) {
 	f.mu.Lock()
 	prev := f.audio
-	f.audio, f.paused, f.heard, f.at = t, false, false, 0
+	f.audio, f.url, f.from, f.paused, f.heard, f.at = t, url, from, false, false, from
 	ended := f.ended
 	f.mu.Unlock()
 	if prev != nil && ended != nil {
@@ -212,7 +215,7 @@ func TestAddonAudioState(t *testing.T) {
 
 	// Home Assistant plays something of its own: the add-on's is replaced.
 	other := &media.Title{Title: "the news"}
-	fp.playAudio("http://192.0.2.2/news.mp3", other)
+	fp.playAudio("http://192.0.2.2/news.mp3", other, 0)
 	if st := want(t, states, m, addonapi.MediaStopped, addonapi.MediaReplaced); st.PositionMs == nil || *st.PositionMs != 5000 {
 		t.Errorf("its end says no position: %+v", st)
 	}
@@ -366,5 +369,61 @@ func TestAddonVideoAudioURL(t *testing.T) {
 	fp.mu.Unlock()
 	if got != "http://192.0.2.2/a.m3u8" {
 		t.Errorf("AudioURL %q", got)
+	}
+}
+
+// Audio started part way in, with its artist, and moved through with media.seek: played again from
+// there as the same media, whose state goes on (no end of the track it replaced is said), and nothing
+// once it is not the add-on's.
+func TestAddonAudioStartAndSeek(t *testing.T) {
+	fp, c, states := mediaRig(t)
+	var started addonapi.MediaStarted
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/song.m4a", Kind: addonapi.MediaAudio,
+		Title: "Song", Artist: "Band", StartMs: 30000}, &started); err != nil {
+		t.Fatal(err)
+	}
+	m := started.Media
+	want(t, states, m, addonapi.MediaBuffering, "")
+	fp.mu.Lock()
+	title, url, from := fp.audio, fp.url, fp.from
+	fp.mu.Unlock()
+	if title == nil || title.Title != "Song" || title.Subtitle != "Band" || url != "http://192.0.2.1/song.m4a" || from != 30*time.Second {
+		t.Fatalf("played %+v %q from %v", title, url, from)
+	}
+	fp.setAudio(false, true, 31*time.Second)
+	want(t, states, m, addonapi.MediaPlaying, "")
+
+	if err := c.SeekMedia(mctx(t), 2*time.Minute); err != nil {
+		t.Fatalf("SeekMedia: %v", err)
+	}
+	fp.mu.Lock()
+	moved, url, from := fp.audio, fp.url, fp.from
+	fp.mu.Unlock()
+	if moved == title || moved.Title != "Song" || moved.Subtitle != "Band" || url != "http://192.0.2.1/song.m4a" || from != 2*time.Minute {
+		t.Fatalf("seek played %+v %q from %v", moved, url, from)
+	}
+	if st := want(t, states, m, addonapi.MediaBuffering, ""); st.PositionMs == nil || *st.PositionMs != 120000 {
+		t.Errorf("after the seek %+v", st)
+	}
+	fp.setAudio(false, true, 2*time.Minute+time.Second)
+	want(t, states, m, addonapi.MediaPlaying, "")
+
+	fp.playAudio("http://192.0.2.2/news.mp3", &media.Title{Title: "the news"}, 0)
+	want(t, states, m, addonapi.MediaStopped, addonapi.MediaReplaced)
+	if err := c.SeekMedia(mctx(t), time.Minute); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("seek of somebody else's track: %v", err)
+	}
+}
+
+// An artist is for audio, and held to a title's length.
+func TestAddonArtistRefused(t *testing.T) {
+	_, c, _ := mediaRig(t)
+	for _, p := range []addonapi.MediaPlay{
+		{URL: "http://192.0.2.1/film.mp4", Kind: addonapi.MediaVideo, Artist: "Band"},
+		{URL: "http://192.0.2.1/song.mp3", Kind: addonapi.MediaAudio, Artist: strings.Repeat("x", addonapi.MaxTitle+1)},
+	} {
+		if err := c.Call(mctx(t), addonapi.OpMediaPlay, p, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+			t.Errorf("%+v: %v", p, err)
+		}
 	}
 }
