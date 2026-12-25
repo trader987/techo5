@@ -1259,7 +1259,8 @@ func (p *Player) Run(ctx context.Context) error {
 				// sent is post-tuning: only the upsampler, the ring ahead of it, and OutputExtra sit
 				// between sent and the speaker, but for a split board's crossover and limiters
 				// (spreadDrivers), which come after it.
-				echoref.Push(sent, Rate, at.Add(time.Duration(d)*time.Second/Rate+OutputExtra+time.Duration(p.upLate.Load())))
+				echoref.Push(sent, Rate, at.Add(time.Duration(d)*time.Second/Rate+OutputExtra+boardOutputLate+
+					time.Duration(p.upLate.Load())))
 			}
 		} else {
 			p.ring.Store(nil)

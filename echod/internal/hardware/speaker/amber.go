@@ -2,7 +2,11 @@
 
 package speaker
 
-import "github.com/HuskerMinion/techo5/echod/internal/layout"
+import (
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
+)
 
 // The Lenovo Smart Display 8 (APQ8053 on Lenovo's vendor 4.9 kernel) plays through the Qualcomm audio
 // DSP: MultiMedia1 (hw:0,0) reaches the TI TAS5825M on the quaternary MI2S through a mixer route, off
@@ -30,6 +34,20 @@ var amberRoutes = []kctl{
 const amberTrimDB = 0.0
 
 // onAmber picks the Smart Display's value over any other.
+// boardOutputLate is, on the Smart Display 8's mainline kernel, what the sound goes through after the
+// card's ring that the card's delay does not count: the Qualcomm audio DSP's buffers (q6asm, q6adm, the
+// AFE) and the TAS5825M's own processing. The software echo reference is stamped that much later.
+// Measured 2026-12-25 with pink noise from the speaker: the microphones heard it 979 samples at 16 kHz
+// (61 ms) after the reference, which is read Lead (5 ms) early on purpose, so 56 ms the delay readings
+// did not see. Without it the echo sat at the far end of the canceller's 64 ms of taps, and it took
+// 0 to 5 dB off a reply.
+var boardOutputLate = func() time.Duration {
+	if layout.AmberMainline() {
+		return 56 * time.Millisecond
+	}
+	return 0
+}()
+
 func onAmber[T any](amber, other T) T {
 	if layout.Amber49() {
 		return amber
