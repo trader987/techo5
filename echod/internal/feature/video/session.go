@@ -383,7 +383,23 @@ func (s *session) play(insecure bool) (error, bool) {
 	probed := s.probed
 	s.mu.Unlock()
 	// A session a seek started knows what the video is from the one before it: asking the server
-	// again would only hold the picture up.
+	// again would only hold the picture up. So does one whose site's playlist said it (Request.Known);
+	// what it said that does not hold up is asked after all.
+	if !probed && s.req.Known != nil {
+		info, err := s.req.Known.Info(s.au != nil)
+		if err == nil {
+			s.mu.Lock()
+			s.info, s.rate, s.probed = info, FrameRate(info.FPS), true
+			s.sound = info.AudioIndex >= 0
+			s.mu.Unlock()
+			probed = true
+			slog.Log(context.TODO(), s.level(), "video: playing as its playlist says", "id", s.id, "url", Redacted(s.u),
+				"video", info.VideoCodec, "size", itoa(info.Width)+"x"+itoa(info.Height), "fps", info.FPS,
+				"sound", info.AudioCodec, "duration", info.Duration.Round(time.Second))
+		} else {
+			slog.Log(context.TODO(), s.level(), "video: its playlist's word not taken, asking", "id", s.id, "err", err)
+		}
+	}
 	if !probed {
 		// A sound of its own is asked about beside the picture, not after it: each is a second or so
 		// of the server's time.

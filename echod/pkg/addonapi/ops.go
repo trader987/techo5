@@ -1,6 +1,10 @@
 package addonapi
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"time"
+)
 
 // Each op's arguments and result, and each event's data. A field left out of a request is its zero
 // value; every field an op does not name is refused (Unmarshal).
@@ -185,6 +189,48 @@ type MediaPlay struct {
 	AudioURL string `json:"audio_url,omitempty"`
 	Artist   string `json:"artist,omitempty"`
 	Skip     bool   `json:"skip,omitempty"`
+	// Stream, for a video, is what it is as its site's playlist says: it then starts without the
+	// device asking the address first, about a second sooner. Checked as what asking would find is.
+	Stream *MediaStream `json:"stream,omitempty"`
+}
+
+// MediaStream is a video's picture and sound as a playlist says them (HLS's CODECS, RESOLUTION and
+// FRAME-RATE), in ffmpeg's names: Codec "h264", Profile "Main", AudioCodec "aac" (empty for none, in
+// url or audio_url). DurationMs is 0 for a live stream.
+type MediaStream struct {
+	Codec      string  `json:"codec"`
+	Profile    string  `json:"profile,omitempty"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	FPS        float64 `json:"fps"`
+	DurationMs int64   `json:"duration_ms,omitempty"`
+	AudioCodec string  `json:"audio_codec,omitempty"`
+}
+
+// ValidMediaStream checks a MediaStream's form; what it says is checked by the device as a probe is.
+func ValidMediaStream(m MediaStream) error {
+	name := func(s string, most int) bool {
+		if len(s) > most {
+			return false
+		}
+		for _, r := range s {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == ' ' || r == '.') {
+				return false
+			}
+		}
+		return true
+	}
+	switch {
+	case m.Codec == "" || !name(m.Codec, 16) || !name(m.Profile, 32) || !name(m.AudioCodec, 16):
+		return errors.New("a stream's codecs are names of at most 16 letters, its profile of at most 32")
+	case m.Width < 1 || m.Width > 8192 || m.Height < 1 || m.Height > 8192:
+		return errors.New("a stream's width and height are 1 to 8192")
+	case !(m.FPS > 0 && m.FPS <= 240):
+		return errors.New("a stream's fps is more than 0, at most 240")
+	case m.DurationMs < 0 || m.DurationMs > MaxMediaStartMs:
+		return fmt.Errorf("a stream's duration_ms is 0 to %d", MaxMediaStartMs)
+	}
+	return nil
 }
 
 // MediaSkip is the media.skip event: next or previous (TransportNext, TransportPrevious) pressed for the

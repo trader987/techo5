@@ -182,6 +182,7 @@ func (d *device) start(id string, p addonapi.MediaPlay) (string, error) {
 			Start:  time.Duration(p.StartMs) * time.Millisecond,
 			// Refused by Play as the picture's address is when it names the device itself.
 			AudioURL: p.AudioURL,
+			Known:    known(p.Stream),
 		})
 		if err != nil {
 			return "", asAPIError(addonapi.CodeUnavailable, err)
@@ -487,4 +488,13 @@ func (d *device) skipper(t *media.Title) (string, *played, bool) {
 		}
 	}
 	return "", nil, false
+}
+
+// known is a media.play's word for its video, for the video player (video.Known), nil for none.
+func known(m *addonapi.MediaStream) *video.Known {
+	if m == nil {
+		return nil
+	}
+	return &video.Known{Codec: m.Codec, Profile: m.Profile, Width: m.Width, Height: m.Height, FPS: m.FPS,
+		Duration: time.Duration(m.DurationMs) * time.Millisecond, AudioCodec: m.AudioCodec}
 }

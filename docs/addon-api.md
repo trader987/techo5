@@ -468,6 +468,12 @@ Optional `"skip": true` (`"audio"` only) says the add-on has a queue of its own:
 the device's next and previous (the screen's, by voice, from Home Assistant) are offered and come to
 the add-on as a `media.skip` event, `{"media": "7", "command": "next"}` (or `"previous"`), instead of
 stepping through the device's stations; playing what comes next is the add-on's own `media.play`.
+Optional `"stream"` (`"video"` only), what the video is as its site's HLS playlist says,
+`{"codec": "h264", "profile": "Main", "width": 1280, "height": 720, "fps": 30, "duration_ms": 201000,
+"audio_codec": "aac"}` in ffmpeg's names (`audio_codec` is the sound's, in `url` or `audio_url`, left out
+for none; `duration_ms` left out for a live stream), starts it without the device asking the address what
+it is first, about a second sooner. It is checked as what asking would have found is (a codec the device
+does not decode is refused as it would be), and one that does not hold up is asked after all.
 Audio the speaker does not decode itself (it does MP3, Ogg, FLAC and WAV), such as AAC in MP4 or HLS,
 and audio started part way in, play through the device's video decoder, on a device that has one. At most 3 at once, then one
 every 30 seconds. It answers `{"media": "7"}`, the id the `media.state` events of what it started

@@ -388,6 +388,10 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("artist is only for %q", addonapi.MediaAudio)
 		case m.Skip && m.Kind != addonapi.MediaAudio:
 			return nil, bad("skip is only for %q", addonapi.MediaAudio)
+		case m.Stream != nil && m.Kind != addonapi.MediaVideo:
+			return nil, bad("stream is only for %q", addonapi.MediaVideo)
+		case m.Stream != nil && addonapi.ValidMediaStream(*m.Stream) != nil:
+			return nil, bad("%v", addonapi.ValidMediaStream(*m.Stream))
 		case m.AudioURL != "" && m.Kind != addonapi.MediaVideo:
 			return nil, bad("audio_url is only for %q", addonapi.MediaVideo)
 		case m.AudioURL != "" && (len(m.AudioURL) > addonapi.MaxURL || aerr != nil || (au.Scheme != "http" && au.Scheme != "https") || au.Host == ""):

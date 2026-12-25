@@ -472,3 +472,28 @@ func TestAddonAudioSkip(t *testing.T) {
 		t.Errorf("skip for a video: %v", err)
 	}
 }
+
+// A video's playlist's word goes to the video player with it; a malformed one, or one for audio, is refused.
+func TestAddonVideoStream(t *testing.T) {
+	fp, c, _ := mediaRig(t)
+	st := &addonapi.MediaStream{Codec: "h264", Profile: "Main", Width: 1280, Height: 720, FPS: 30, DurationMs: 201000, AudioCodec: "aac"}
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo,
+		AudioURL: "http://192.0.2.1/a.m3u8", Stream: st}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fp.mu.Lock()
+	k := fp.vidReq.Known
+	fp.mu.Unlock()
+	if k == nil || *k != (video.Known{Codec: "h264", Profile: "Main", Width: 1280, Height: 720, FPS: 30, Duration: 201 * time.Second, AudioCodec: "aac"}) {
+		t.Errorf("known %+v", k)
+	}
+	for _, p := range []addonapi.MediaPlay{
+		{URL: "http://192.0.2.1/a.m4a", Kind: addonapi.MediaAudio, Stream: st},
+		{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo, Stream: &addonapi.MediaStream{Codec: "h264), x (", Width: 1, Height: 1, FPS: 1}},
+		{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo, Stream: &addonapi.MediaStream{Codec: "h264", Width: 1280, Height: 720}},
+	} {
+		if err := c.Call(mctx(t), addonapi.OpMediaPlay, p, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+			t.Errorf("%+v: %v", p.Stream, err)
+		}
+	}
+}

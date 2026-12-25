@@ -61,6 +61,20 @@ type Request struct {
 	// them apart (YouTube's own formats) is played without a server to put them together again. It is
 	// held to what URL is, and played from the same place in it.
 	AudioURL string
+
+	// Known, when set, is what the video is as its site's playlist says it: it starts without the
+	// address being asked first (Known.Info), about a second sooner. Nil asks, as always.
+	Known *Known
+}
+
+// Known is what a video's picture and sound are, as a site's playlist says (HLS's CODECS, RESOLUTION
+// and FRAME-RATE): the picture taken as 8-bit 4:2:0 in BT.709, as web video is.
+type Known struct {
+	Codec, Profile string // ffmpeg's names: "h264", "Main"
+	Width, Height  int
+	FPS            float64
+	Duration       time.Duration // 0 for a live stream
+	AudioCodec     string        // "aac"; "" for none, in URL or AudioURL
 }
 
 // StreamRequest is a pipe-fed hardware-only video stream from an add-on (videostream1).
