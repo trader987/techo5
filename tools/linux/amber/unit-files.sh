@@ -8,7 +8,7 @@
 # <system image> is an Android system_a or system_b of the unit (stock, or a backup read off it before
 # anything was written): the Wi-Fi driver's WCNSS config and the audio mixer's defaults come from it.
 # <amplifier registers.bin> is the TAS5825M's setup table as (register, value) byte pairs, taken from
-# Lenovo's OEM app (AmpSetupValues.registers; tools/linux/sparrow/oem-tables.py reads it). Needs
+# Lenovo's OEM app on the unit's stock oem partition (amp-table.py). Needs
 # debugfs (e2fsprogs) and python3. Writes:
 #
 #   <outdir>/wlan/qca_cld/WCNSS_qcom_cfg.ini, WCNSS_cfg.dat   the qcacld driver's configuration

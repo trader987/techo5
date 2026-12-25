@@ -8,7 +8,7 @@
 # Runs on Linux or in WSL.
 #
 #   tools/linux/amber/lk2nd/build.sh
-#   python3 tools/linux/amber/lk2nd/pack.py $OUT/lk2nd-amber.img <the unit's stock boot_a> boot_a.img
+#   python3 tools/linux/amber/lk2nd/pack.py $OUT/lk2nd-amber.img <the unit's boot_a> <its vbmeta_a> boot_a.img
 #
 # Unlike the ThinkSmart View's, this lk2nd is unsigned and starts from the stock bootloader's slot
 # (aboot, Android Things' A/B): aboot only needs an Android boot image of the size vbmeta_a records for

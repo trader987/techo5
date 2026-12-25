@@ -9,13 +9,14 @@ It starts the mainline kernel (`../kernel`) from `extlinux/extlinux.conf` on the
 The stock bootloader is Android Things' A/B aboot (verified boot unlocked, the bootloader itself
 locked). `fastboot boot` does nothing on it, so lk2nd has to be flashed. aboot reads `boot_a` by the
 sizes in its header and hands that buffer to AVB, which asks for the `image_size` `vbmeta_a` records
-for `boot` (26 419 200 bytes on the units seen); a shorter image is a read error, on which aboot
-marks slot a unbootable and boots slot b, Android Things. With verified boot unlocked a wrong hash
+for `boot` (it differs between units: 26 400 768 bytes on a stock unit, 26 419 200 after a
+userdebug Android, so `pack.py` reads it from the unit's own `vbmeta_a`); a shorter image is a read
+error, on which aboot marks slot a unbootable and boots slot b, Android Things. With verified boot unlocked a wrong hash
 is let through, a short read is not. So `pack.py` declares exactly that size, through the header's
 `second_size`, and puts the unit's own stock boot image after lk2nd's first 512 KiB, where lk2nd
 looks for the next image:
 
-    python3 tools/linux/amber/lk2nd/pack.py lk2nd-amber.img stock-boot_a.img boot_a-lk2nd.img
+    python3 tools/linux/amber/lk2nd/pack.py lk2nd-amber.img stock-boot_a.img vbmeta_a.img boot_a-lk2nd.img
     fastboot flash boot_a boot_a-lk2nd.img      # from the stock fastboot, never from lk2nd's
 
 In lk2nd's own fastboot `boot_a` starts 512 KiB later, so flash it from the stock one (volume down at
