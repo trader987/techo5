@@ -84,6 +84,9 @@ type Grant struct {
 	HACall []string
 	// Libraries are the folders the add-on's addon.json asks for with library.read.
 	Libraries []addonapi.LibraryUse
+	// TCPPorts are the TCP ports it declared and the owner agreed to, open on Wi-Fi while it runs: the
+	// ones it may say its DIAL description is on (dial.advertise).
+	TCPPorts []int
 	// Levels are the API levels its listing requires (device1 and the rest). Some events go only to an
 	// add-on listed as using them: the turn and near_miss events need device1 beside voice.events.
 	Levels []string
@@ -577,6 +580,7 @@ func (s *Server) closeAddon(a *addon) {
 	s.radioClose()
 	s.wakeDrop(a, true)
 	s.micClose(a)
+	s.dialClose(a)
 	if a.dir != "" { // a stream-served add-on (ServePipe) has no folder of its own
 		s.mu.Lock()
 		// A newer socket start of the same id owns this very folder now — its sockets are in it,

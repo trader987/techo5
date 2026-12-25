@@ -56,6 +56,7 @@ func TestEveryCapabilityHasItsConsentLine(t *testing.T) {
 		"alarms.read":       "Sees the alarms and timers set on this device.",
 		"weather.read":      "Reads this device's weather and forecast: now, today's high and low, and the next few hours.",
 		"calendar.read":     "Reads the calendars this device shows: the titles and times of events now and in the next two weeks.",
+		"dial":              "Lets phones on your network find it as a screen to cast to (DIAL), on its own ports.",
 		"sound.upload":      "Plays sounds you upload for it on this page.",
 		"audio.play":        "Plays its own audio on this device's speaker, whenever it runs, and is told when the device needs the speaker (a call, a voice request, an alarm).",
 		"nowplaying":        "Shows what it plays on this device and gets the play, pause and skip buttons pressed for it.",

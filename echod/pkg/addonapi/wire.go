@@ -151,7 +151,7 @@ const CapTurnStyle = "turn.style"
 // Capabilities is every capability this level knows, in the order the consent screen lists them.
 var Capabilities = []string{CapCommands, CapAssistant, CapListenLonger, CapEvents, CapSpeak, CapSound, CapSoundUpload, CapSoundTone, CapVolumeSet, CapTimers, CapKeepAwake, CapSettings,
 	CapEntities, CapMedia, CapRadioControl, CapAudioPlay, CapNowPlaying, CapScreen, CapScreenFull, CapScreenFace, CapScreenStandIn, CapScreenHold, CapPanel, CapVideoStream, CapTurnStyle, CapScreenSkin, CapVoiceEvents, CapVoiceTranscripts, CapAnswerEntities, CapAnswerControl, CapMicListen, CapWakeDetect, CapHARead, CapHACall, CapLibraryRead, CapCameraView,
-	CapButtons, CapButtonsClaim, CapDeviceState, CapAlarmsRead, CapWeatherRead, CapCalendarRead}
+	CapButtons, CapButtonsClaim, CapDeviceState, CapAlarmsRead, CapWeatherRead, CapCalendarRead, CapDial}
 
 // Ops an add-on can ask for.
 const (

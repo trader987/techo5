@@ -101,6 +101,7 @@ Each is one line on the consent screen, word for word:
 | `volume.set` | Changes the volume of this device and mutes or unmutes its speaker. | `volume.set` (requires `volume1`) |
 | `weather.read` | Reads this device's weather and forecast: now, today's high and low, and the next few hours. | `weather.get`; the `weather` event (requires `weather1`) |
 | `calendar.read` | Reads the calendars this device shows: the titles and times of events now and in the next two weeks. | `calendar.get`; the `calendar` event (requires `calendar1`) |
+| `dial` | Lets phones on your network find it as a screen to cast to (DIAL), on its own ports. | `dial.advertise`, `dial.withdraw` (requires `dial1`) |
 | `timers` | Sets timers that ring on this device (silent in quiet hours). | `timer.start`, `timer.cancel`, `timer.list` |
 | `keepawake` | Keeps the screen on while you use it. | `awake.hold`, `awake.renew`, `awake.release` |
 | `settings` | Has settings of its own on this page. | `settings.get`, `settings.reply` |
@@ -3002,6 +3003,31 @@ The `calendar` event goes to every add-on granted `calendar.read` when the devic
 most once a minute (a change inside that minute is held, and the latest one sent when it has passed),
 and never the same calendar twice in a row. The device reads its calendars again about every 15 minutes.
 Don't count on an event being sent the moment something ends: drop it yourself once its `end` passes. In Go: `Client.CalendarGet`.
+
+## Being found to cast to (`dial1`)
+
+Phones find a screen to cast to over DIAL: an app searches the network over SSDP for
+`urn:dial-multiscreen-org:service:dial:1`, and a screen answers with the address of its description,
+which names it and lists the apps it runs (YouTube's app looks for screens this way). Only the daemon
+may listen on SSDP's port (UDP 1900, which DLNA uses), so with `dial` it answers those searches for the
+add-on. The description and the app's DIAL endpoints are the add-on's own, served over HTTP on a TCP
+port it declared in `ports`. A version that uses `dial` requires `dial1` beside `api1`. Shows only:
+the device answers on Wi-Fi, IPv4.
+
+```json
+{"id": "caster", "api": 1, "capabilities": ["dial"], "ports": [{"proto": "tcp", "port": 8009, "why": "DIAL description and apps"}], "...": "the rest as for any add-on"}
+{"version": "0.1.0", "requires": ["api1", "dial1"], "api": 1, "capabilities": ["dial"], "...": "..."}
+```
+
+`dial.advertise` takes `{"port": 8009, "path": "/ssdp/device-desc.xml", "uuid": "…"}`: `port` one of
+its declared TCP ports, `path` the description's path (starting with `/`, printable ASCII, at most 200
+characters), `uuid` (optional, letters, digits and dashes) the name its answers carry (`USN:
+uuid:<uuid>::urn:dial-multiscreen-org:service:dial:1`); left out, the device makes one from itself and
+the add-on's id, the same every time. From then on every DIAL search (and `ssdp:all`) from the home
+network is answered with `LOCATION: http://<the device's address>:<port><path>`. A second
+`dial.advertise` replaces the first. `dial.withdraw` takes `{}` and stops it, and so does the add-on
+stopping. The device does not send NOTIFY announcements for it: phones search when the cast button is
+pressed. In Go: `Client.AdvertiseDial`, `Client.WithdrawDial`.
 
 ## Sounds you upload (`upload1`)
 

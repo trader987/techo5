@@ -97,6 +97,8 @@ var needs = map[string]string{
 	addonapi.OpWakeUnregister:     addonapi.CapWakeDetect,
 	addonapi.OpWakeStatus:         addonapi.CapWakeDetect,
 	addonapi.OpWakeReport:         addonapi.CapWakeDetect,
+	addonapi.OpDialAdvertise:      addonapi.CapDial,
+	addonapi.OpDialWithdraw:       addonapi.CapDial,
 }
 
 func bad(format string, a ...any) error {
@@ -487,6 +489,11 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, err
 		}
 		return s.weatherGet()
+
+	case addonapi.OpDialAdvertise:
+		return s.dialAdvertise(c, req)
+	case addonapi.OpDialWithdraw:
+		return s.dialWithdraw(c, req)
 
 	case addonapi.OpCalendarGet:
 		if err := args(req, &addonapi.None{}); err != nil {
