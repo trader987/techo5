@@ -385,6 +385,20 @@ func (s *session) play(insecure bool) (error, bool) {
 	// A session a seek started knows what the video is from the one before it: asking the server
 	// again would only hold the picture up.
 	if !probed {
+		// A sound of its own is asked about beside the picture, not after it: each is a second or so
+		// of the server's time.
+		type probed struct {
+			info Info
+			err  error
+		}
+		var soundAt chan probed
+		if s.au != nil {
+			soundAt = make(chan probed, 1)
+			go func() {
+				i, err := probe(s.ctx, s.au.String(), insecure, proxy)
+				soundAt <- probed{i, err}
+			}()
+		}
 		info, err := probe(s.ctx, s.u.String(), insecure, proxy)
 		if s.ctx.Err() != nil {
 			return nil, false
@@ -392,20 +406,20 @@ func (s *session) play(insecure bool) (error, bool) {
 		if err != nil {
 			return err, false
 		}
-		if s.au != nil {
+		if soundAt != nil {
 			// The sound is the second input: its stream is the first sound in it, the picture's own
 			// (if it had any) left alone.
-			sound, err := probe(s.ctx, s.au.String(), insecure, proxy)
+			sound := <-soundAt
 			if s.ctx.Err() != nil {
 				return nil, false
 			}
-			if err != nil && sound.AudioIndex < 0 {
-				return fmt.Errorf("the sound: %w", err), false
+			if sound.err != nil && sound.info.AudioIndex < 0 {
+				return fmt.Errorf("the sound: %w", sound.err), false
 			}
-			if sound.AudioIndex < 0 {
+			if sound.info.AudioIndex < 0 {
 				return errors.New("the sound's address has no sound"), false
 			}
-			info.AudioIndex, info.AudioCodec, info.AudioInput = sound.AudioIndex, sound.AudioCodec, 1
+			info.AudioIndex, info.AudioCodec, info.AudioInput = sound.info.AudioIndex, sound.info.AudioCodec, 1
 		}
 		s.mu.Lock()
 		s.info, s.rate, s.probed = info, FrameRate(info.FPS), true
