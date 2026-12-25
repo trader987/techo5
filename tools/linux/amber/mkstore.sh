@@ -3,11 +3,15 @@
 # also the boot environment, because Lenovo's kernel boots straight from it (no initramfs; root is
 # system_a itself, by PARTUUID, with no dm-verity).
 #
-#   mkstore.sh -r <rootfs.tar.gz> -u <unit files> -k <authorized_keys>|none -o <system_a.img>
-#              [-i <inputs>] [-w <workdir>] [-s <slot a state>] [-L <label>]
+#   mkstore.sh -r <rootfs.tar.gz> -u <unit files>|none -k <authorized_keys>|none -o <system_a.img>
+#              [-i <inputs>] [-w <workdir>] [-s <slot a state>] [-L <label>] [-F]
 #
 # <unit files> is unit-files.sh's output for this unit (the WCNSS config, the mixer defaults, the
-# amplifier table): it goes to /lenovo, so the image is this unit's own and is never published. Inputs
+# amplifier table, the GPU's firmware): it goes to /lenovo, so the image is this unit's own and is
+# never published. With `-u none` the image has no /lenovo: tools/install-amber.py then puts the unit's
+# files on userdata, and /init takes them from there. -F marks the store for a new install
+# (/format-data): its first start formats a userdata that does not mount, after reading the installer's
+# archive from it (/init); install-amber.py wants it. Inputs
 # beyond the Show's: tinymix, tinyplay, tinycap, i2cseq, fblogo (with logo.bin) and abmark, static armv7 (build-tools.sh, into
 # inputs/amber/).
 #
@@ -47,7 +51,7 @@ LINUX=$(cd "$HERE/.." && pwd)
 # between the display driver's start and /init's logo, 2026-12-20).
 MAINLINE_CMDLINE=${MAINLINE_CMDLINE:-"root=PARTLABEL=system_a rootfstype=ext4 ro rootwait init=/init consoleblank=0 vt.global_cursor_default=0 video=DSI-1:800x1280 fbcon=map:1 drm_kms_helper.drm_fbdev_overalloc=200 cma=128M panic=10 quiet"}
 INPUTS=$(cd "$HERE/../../.." && pwd)/inputs
-ROOTFS=; UNIT=; KEYS=; OUT=; WORK=$HOME/techo5-amber-store; STATE=good; LABEL=techo5-store
+ROOTFS=; UNIT=; KEYS=; OUT=; WORK=$HOME/techo5-amber-store; STATE=good; LABEL=techo5-store; FORMAT=
 APK=${APK:-$HOME/apk/apk.static}
 INNER=
 while [ $# -gt 0 ]; do
@@ -60,17 +64,21 @@ while [ $# -gt 0 ]; do
 	-w) WORK=$2; shift 2;;
 	-s) STATE=$2; shift 2;;
 	-L) LABEL=$2; shift 2;;
+	-F) FORMAT=1; shift;;
 	--inner) INNER=1; shift;;
 	*) echo "mkstore: unknown argument $1" >&2; exit 1;;
 	esac
 done
 [ -n "$ROOTFS" ] && [ -n "$UNIT" ] && [ -n "$KEYS" ] && [ -n "$OUT" ] || {
-	echo "usage: mkstore.sh -r rootfs.tar.gz -u unit-files -k authorized_keys|none -o system_a.img [-i inputs] [-w workdir] [-s 'good'|'trial 3']" >&2; exit 1; }
+	echo "usage: mkstore.sh -r rootfs.tar.gz -u unit-files|none -k authorized_keys|none -o system_a.img [-i inputs] [-w workdir] [-s 'good'|'trial 3'] [-F]" >&2; exit 1; }
 # system_a on the unit: 512 MiB (mmcblk0p28). The store may not be larger.
 PART_MIB=${PART_MIB:-512}
-for f in wlan/qca_cld/WCNSS_qcom_cfg.ini wlan/qca_cld/WCNSS_cfg.dat mixer-defaults.txt amp-registers.bin silence.wav; do
-	[ -s "$UNIT/$f" ] || { echo "mkstore: $UNIT/$f missing (unit-files.sh)" >&2; exit 1; }
-done
+if [ "$UNIT" != none ]; then
+	for f in wlan/qca_cld/WCNSS_qcom_cfg.ini wlan/qca_cld/WCNSS_cfg.dat mixer-defaults.txt amp-registers.bin silence.wav \
+		gpu/a530_pm4.fw gpu/a530_pfp.fw gpu/a530v3_gpmu.fw2 gpu/a506_zap.mdt; do
+		[ -s "$UNIT/$f" ] || { echo "mkstore: $UNIT/$f missing (unit-files.sh)" >&2; exit 1; }
+	done
+fi
 for f in amber/tinymix amber/tinyplay amber/tinycap amber/i2cseq amber/fblogo amber/abmark; do
 	[ -x "$INPUTS/$f" ] || { echo "mkstore: $INPUTS/$f missing (build-tools.sh)" >&2; exit 1; }
 done
@@ -89,7 +97,7 @@ if [ -z "$INNER" ]; then
 	map=--map-auto; command -v newuidmap >/dev/null || map=
 	# Files owned by root (and by the slot's service users) without sudo.
 	exec unshare -Ur $map bash "$0" --inner -r "$ROOTFS" -u "$UNIT" -k "$KEYS" -o "$OUT" -i "$INPUTS" -w "$WORK" \
-		-s "$STATE" -L "$LABEL"
+		-s "$STATE" -L "$LABEL" ${FORMAT:+-F}
 fi
 
 R=$WORK/root
@@ -125,10 +133,15 @@ lf "$LINUX/thinksmart/thinksmart-firmware" "$R/usr/local/sbin/thinksmart-firmwar
 lf "$LINUX/thinksmart/overlay/usr/local/sbin/thinksmart-drivers" "$R/usr/local/sbin/thinksmart-drivers" 755
 install -m 755 "$INPUTS/amber/tinymix" "$INPUTS/amber/tinyplay" "$INPUTS/amber/tinycap" "$INPUTS/amber/i2cseq" "$INPUTS/amber/fblogo" "$INPUTS/amber/abmark" "$R/usr/local/bin/"
 install -D -m 644 "$INPUTS/amber/logo.bin" "$R/usr/share/techo5/boot-logo.bin"
-# The unit's own Lenovo files (unit-files.sh): never in a release, so this image is never published.
-install -d -m 755 "$R/lenovo" "$R/lenovo/wlan" "$R/lenovo/wlan/qca_cld"
-install -m 644 "$UNIT/mixer-defaults.txt" "$UNIT/amp-registers.bin" "$UNIT/silence.wav" "$R/lenovo/"
-install -m 644 "$UNIT"/wlan/qca_cld/WCNSS_* "$R/lenovo/wlan/qca_cld/"
+# The unit's own Lenovo files (unit-files.sh): never in a release, so an image with them is never
+# published. Without them (-u none) the installer puts them on userdata.
+if [ "$UNIT" != none ]; then
+	install -d -m 755 "$R/lenovo" "$R/lenovo/wlan" "$R/lenovo/wlan/qca_cld" "$R/lenovo/gpu"
+	install -m 644 "$UNIT/mixer-defaults.txt" "$UNIT/amp-registers.bin" "$UNIT/silence.wav" "$R/lenovo/"
+	install -m 644 "$UNIT"/wlan/qca_cld/WCNSS_* "$R/lenovo/wlan/qca_cld/"
+	install -m 644 "$UNIT"/gpu/* "$R/lenovo/gpu/"
+fi
+[ -n "$FORMAT" ] && : > "$R/format-data"
 # Firmware: /init links modem_a's images (and the WCNSS config) into /run/firmware.
 rm -rf "$R/lib/firmware"
 ln -s /run/firmware "$R/lib/firmware"

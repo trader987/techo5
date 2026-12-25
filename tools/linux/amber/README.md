@@ -5,8 +5,9 @@ TECHO5 on the Lenovo Smart Display 8 with the Show build, on the mainline kernel
 and boots the same store, with fewer features. echod tells the two apart by the device tree and the
 kernel (`layout.AmberMainline`, `layout.Amber49`).
 
-Status: one unit, used daily on the mainline kernel. No installer yet: the unit's verified boot was
-unlocked beforehand (`avb-locked=0`), and the steps below are done by hand.
+Status: one unit, used daily on the mainline kernel. `tools/install-amber.py` installs from Lenovo's
+software (backup over EDL, verified boot unlocked, `boot_a` and `system_a` over fastboot:
+`docs/install-amber.md`); the steps below are what it does, by hand.
 
 ## How it boots
 
@@ -77,7 +78,7 @@ and never published. It must stay within `system_a`'s 512 MiB; the first boot gr
 From the stock fastboot (power off, hold volume down, plug in; or `rebootto bootloader` from TECHO5):
 
 ```
-python3 tools/linux/amber/lk2nd/pack.py lk2nd-amber.img <the unit's stock boot_a> boot_a-lk2nd.img
+python3 tools/linux/amber/lk2nd/pack.py lk2nd-amber.img <the unit's boot_a> <the unit's vbmeta_a> boot_a-lk2nd.img
 fastboot flash boot_a boot_a-lk2nd.img
 fastboot flash system_a system_a.img
 fastboot reboot

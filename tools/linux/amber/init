@@ -31,7 +31,8 @@
 # the partition table.
 #
 # Userdata is Android's own partition: TECHO5 keeps all of its state in userdata/techo5-linux, bound to
-# /data, and touches nothing else there. A userdata that does not mount is never formatted here.
+# /data, and touches nothing else there. A userdata that does not mount is formatted here only on the
+# first start after tools/install-amber.py, whose store carries /format-data (below).
 
 BB=/bin/busybox.static
 export T5_PRODUCT="Lenovo Smart Display Linux"
@@ -60,6 +61,9 @@ crumb() {
 }
 log() { crumb "$*"; }
 crumb "amber init started, kernel $($BB uname -r)"
+# The store is / until the pivot, mounted read-only by the kernel; it is written only for its markers.
+store_rw() { mount -o remount,rw / 2>/dev/null || { crumb "store: remount rw failed"; return 1; }; }
+store_ro() { sync; mount -o remount,ro / 2>/dev/null || crumb "store: remount ro failed"; }
 
 $BB mkdir -p /dev/pts /dev/shm
 $BB mount -t devpts devpts /dev/pts
@@ -99,8 +103,35 @@ crumb "partitions: store=$STORE_DEV userdata=$DATA_DEV modem=$MODEM_DEV"
 [ "$STORE_DEV" = /dev/mmcblk0p28 ] && [ "$DATA_DEV" = /dev/mmcblk0p56 ] ||
 	crumb "warning: partitions are not where device.conf has them (p28, p56)"
 
+# --- A new install. tools/install-amber.py leaves a tar archive at the start of userdata, over what
+# was there (Android's userdata, encrypted on a stock unit): settings/ (name, psk, firstrun,
+# adopt-on-first-start, ssh/authorized_keys, state.json, wpa_supplicant.conf, as the other installers
+# write them) and lenovo/ (the unit's Lenovo files, unit-files.sh's set, taken from its backup); and the
+# store it writes carries /format-data. Only with that marker is a userdata that does not mount made
+# here, once, and the marker goes. Without it a userdata that does not mount is left alone: it may hold
+# a unit's state that only needs a repair. The features are ones both kernels mount.
+INSTALLED=
+if [ -n "$DATA_DEV" ] && [ -e /format-data ] && ! mount -t ext4 -o ro "$DATA_DEV" /userdata 2>/dev/null; then
+	if [ "$(dd if=$DATA_DEV bs=1 skip=257 count=5 2>/dev/null)" = ustar ]; then
+		mkdir -p /tmp/install
+		if head -c 4194304 $DATA_DEV | tar -x -C /tmp/install 2>/tmp/install.err; then
+			INSTALLED=1
+		else
+			crumb "userdata: the installer's archive did not unpack: $(tail -1 /tmp/install.err)"
+		fi
+	fi
+	if mkfs.ext4 -q -F -L userdata -m 0 -O ^metadata_csum,^metadata_csum_seed,^orphan_file,^64bit \
+		"$DATA_DEV" > /tmp/mkfs-data.log 2>&1; then
+		crumb "userdata: formatted (a new install)"
+	else
+		crumb "userdata: formatting failed: $(tail -1 /tmp/mkfs-data.log)"
+	fi
+fi
+umount /userdata 2>/dev/null
+[ -e /format-data ] && { store_rw && rm -f /format-data; store_ro; }
+
 # --- Userdata: TECHO5's own directory on it, as /data.
-if [ -n "$DATA_DEV" ]; then
+if [ -n "$DATA_DEV" ] && [ -z "$INSTALLED" ]; then
 	t5_fsck_dev "$DATA_DEV"
 fi
 DATA_OK=
@@ -121,6 +152,28 @@ if [ "$(wc -c < $LOGDIR/init.log 2>/dev/null || echo 0)" -gt 262144 ]; then
 fi
 grep -q " /userdata " /proc/mounts && t5_fsck_flush_log "$LOGDIR"
 crumb "previous power-off: $(dmesg | grep -o -i -m1 'power-off reason.*')"
+if [ -n "$INSTALLED" ]; then
+	I=/tmp/install
+	S=/data/misc/techo5
+	mkdir -p $S
+	ok=1
+	[ -f $I/settings/name ] && { cp $I/settings/name $S/name && chmod 644 $S/name || ok=; }
+	[ -f $I/settings/psk ] && { cp $I/settings/psk $S/psk && chmod 600 $S/psk || ok=; }
+	[ -f $I/settings/firstrun ] && { : > $S/firstrun || ok=; }
+	[ -f $I/settings/adopt-on-first-start ] && { rm -f $S/psk && : > $S/adopt-on-first-start || ok=; }
+	[ -f $I/settings/ssh/authorized_keys ] && { mkdir -p -m 700 $S/ssh && chmod 700 $S/ssh && (umask 077; cp $I/settings/ssh/authorized_keys $S/ssh/authorized_keys) && chmod 600 $S/ssh/authorized_keys || ok=; }
+	[ -f $I/settings/state.json ] && { (umask 077; cp $I/settings/state.json $S/state.json) && chmod 600 $S/state.json || ok=; }
+	[ -f $I/settings/wpa_supplicant.conf ] && { (umask 077; cp $I/settings/wpa_supplicant.conf $LOGDIR/) || ok=; }
+	[ -d $I/lenovo ] && { rm -rf /data/lenovo && cp -r $I/lenovo /data/lenovo || ok=; }
+	rm -rf $I
+	if [ -n "$ok" ]; then crumb "install: the installer's settings and Lenovo files copied to this unit"
+	else crumb "install: copying the installer's settings failed"; fi
+fi
+# The unit's Lenovo files: in the store (/lenovo, an image built with mkstore.sh -u) or, from an install,
+# on userdata (/data/lenovo).
+LEN=/lenovo
+[ -s $LEN/amp-registers.bin ] || [ ! -s /data/lenovo/amp-registers.bin ] || LEN=/data/lenovo
+crumb "unit files: $LEN"
 
 # --- Mainline: the ThinkSmart View's way (tools/linux/thinksmart). Every file of modem_a's /image
 # linked at /run/firmware, where the loader looks first (firmware_class.path, set here), with the
@@ -131,7 +184,6 @@ crumb "previous power-off: $(dmesg | grep -o -i -m1 'power-off reason.*')"
 # Then thinksmart-drivers starts what probed before its firmware was there (the audio DSP, Wi-Fi), and
 # Bluetooth's UART device is bound again: hci_qca asked for its rampatch at probe and gave up.
 mainline_hw() {
-	LEN=/lenovo
 	FW=/run/firmware
 	SRC=/run/fwsrc
 	mkdir -p $FW /run/modem /run/bt $SRC/image $SRC/verinfo
@@ -153,10 +205,11 @@ mainline_hw() {
 	fi
 	echo '{"wlan": "amber-qwlan30"}' > $SRC/verinfo/ver_info.txt
 	FIRMWARE=/nonexistent sh /usr/local/sbin/thinksmart-firmware $FW $SRC 2>&1 | while read -r l; do crumb "firmware: $l"; done
-	[ -s $LEN/amp-registers.bin ] && ln -sf $LEN/amp-registers.bin $FW/tas5805m_dsp_lenovo_amber.bin
+	[ -s $LEN/amp-registers.bin ] && cp $LEN/amp-registers.bin $FW/tas5805m_dsp_lenovo_amber.bin
 	# The Adreno 506's firmware, which the msm driver loads at the GPU's first open (echod's helper), and
-	# its zap shader under the name the device tree gives it. Copied, not linked: the GPU is opened
-	# from the slot, where the store's /lenovo is /store/lenovo, and the loader resolves a link there.
+	# its zap shader under the name the device tree gives it. Copied, not linked (as the amplifier's
+	# table): the GPU is opened from the slot, where the store's /lenovo is /store/lenovo, and the
+	# loader resolves a link there.
 	if [ -s $LEN/gpu/a530_pm4.fw ]; then
 		Z=$FW/qcom/msm8953/lenovo/cd-18781y
 		mkdir -p $Z
@@ -197,7 +250,6 @@ else
 # restarts loads its image again); and the Wi-Fi driver's WCNSS config from /lenovo. The kernel's own
 # command line points the loader at /oem/firmware, where nothing is mounted: oem_a is never mounted
 # there, since a kiosk tool left another model's files on it.
-LEN=/lenovo
 FW=/run/firmware
 mkdir -p $FW/wlan/qca_cld /run/modem
 if [ -n "$MODEM_DEV" ] && mount -t ext4 -o ro,noatime "$MODEM_DEV" /run/modem 2>/dev/null; then
@@ -350,8 +402,6 @@ if [ $MODE = store ] && [ -n "$STORE_DEV" ]; then
 	[ -n "$STORE_OK" ] || MODE=damaged
 fi
 
-store_rw() { mount -o remount,rw / 2>/dev/null || { crumb "store: remount rw failed"; return 1; }; }
-store_ro() { sync; mount -o remount,ro / 2>/dev/null || crumb "store: remount ro failed"; }
 
 snapshot() {
 	{
