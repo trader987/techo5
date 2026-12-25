@@ -149,6 +149,13 @@ func (d *fakeDevice) NowPlaying(id string, n addonapi.NowPlaying) error {
 	return nil
 }
 
+// mediaEnds is the add-on's media playing to its end.
+func (d *fakeDevice) mediaEnds() {
+	d.mu.Lock()
+	d.status.State, d.status.Reason = addonapi.MediaStopped, addonapi.MediaEnded
+	d.mu.Unlock()
+}
+
 func (d *fakeDevice) MediaStatus(string) addonapi.MediaState {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -875,6 +882,7 @@ func TestMedia(t *testing.T) {
 
 	// Quiet hours block unprompted and Home Assistant-triggered plays, while a person's tap on this
 	// device's screen allows one play (and leaving the page clears the tap).
+	r.d.mediaEnds()
 	r.d.mu.Lock()
 	r.d.quiet = true
 	r.d.mu.Unlock()
@@ -901,6 +909,7 @@ func TestMedia(t *testing.T) {
 	if err := c.PlayMediaAt(ctx(t), addonapi.MediaVideo, "https://mealie.local/tapped.mp4", "Tapped", 5*time.Second); err != nil {
 		t.Fatalf("tapped quiet-hours play after OpenScreen: %v", err)
 	}
+	r.d.mediaEnds() // else the second replaces what plays, which quiet hours allow (TestMediaNextLimits)
 	if err := c.PlayMedia(ctx(t), addonapi.MediaVideo, "https://mealie.local/second.mp4", "Second"); code(err) != addonapi.CodeBusy {
 		t.Fatalf("second quiet-hours play on one tap = %v, want busy", err)
 	}

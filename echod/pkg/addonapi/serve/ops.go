@@ -371,6 +371,10 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 		if err := args(req, &m); err != nil {
 			return nil, err
 		}
+		// What the add-on already plays (or holds paused) replaced by its next: no new sound over
+		// anything, so neither quiet hours nor the play limit hold it back, only its own (MediaNextBurst).
+		st := s.Device.MediaStatus(g.ID).State
+		next := st == addonapi.MediaPlaying || st == addonapi.MediaPaused || st == addonapi.MediaBuffering
 		u, err := url.Parse(m.URL)
 		au, aerr := url.Parse(m.AudioURL)
 		switch {
@@ -396,14 +400,23 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("audio_url is only for %q", addonapi.MediaVideo)
 		case m.AudioURL != "" && (len(m.AudioURL) > addonapi.MaxURL || aerr != nil || (au.Scheme != "http" && au.Scheme != "https") || au.Host == ""):
 			return nil, bad("audio_url is an http or https address of at most %d characters", addonapi.MaxURL)
-		case s.Device.Quiet() && !s.consumeTapForMedia(c.a):
+		case !next && s.Device.Quiet() && !s.consumeTapForMedia(c.a):
 			return nil, addonapi.Errorf(addonapi.CodeBusy, "it is quiet hours on this device")
 		}
 		s.mu.Lock()
-		ok := c.a.plays.take(s.Now())
+		var ok bool
+		if next {
+			ok = c.a.nexts.take(s.Now())
+		} else {
+			ok = c.a.plays.take(s.Now())
+		}
 		s.mu.Unlock()
 		if !ok {
 			s.strike(c.a)
+			if next {
+				return nil, addonapi.Errorf(addonapi.CodeRateLimited, "media.play replacing what plays %d at once, then once every %v",
+					addonapi.MediaNextBurst, addonapi.MediaNextEvery)
+			}
 			return nil, addonapi.Errorf(addonapi.CodeRateLimited, "media.play %d at once, then once every %v",
 				addonapi.MediaPlayBurst, addonapi.MediaPlayEvery)
 		}

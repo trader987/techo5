@@ -476,7 +476,9 @@ it is first, about a second sooner. It is checked as what asking would have foun
 does not decode is refused as it would be), and one that does not hold up is asked after all.
 Audio the speaker does not decode itself (it does MP3, Ogg, FLAC and WAV), such as AAC in MP4 or HLS,
 and audio started part way in, play through the device's video decoder, on a device that has one. At most 3 at once, then one
-every 30 seconds. It answers `{"media": "7"}`, the id the `media.state` events of what it started
+every 30 seconds; one that replaces the add-on's own media while it still plays or is paused (its
+queue's next track) is no new sound over anything, and is held instead to 10 at once, then one every 2
+seconds, and allowed in quiet hours. It answers `{"media": "7"}`, the id the `media.state` events of what it started
 carry. `media.pause`, `media.resume` and `media.stop` act on what the add-on started, while it is
 still what plays, and on nothing else (`bad_request`). `media.seek` `{"position_ms": 300000}` moves the
 add-on's video there (`0` to `86400000`), the way its seek bar on the screen does, or plays its audio

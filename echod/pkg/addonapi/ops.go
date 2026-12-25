@@ -47,6 +47,11 @@ const (
 	// MediaPlayEvery.
 	MediaPlayBurst = 3
 	MediaPlayEvery = 30 * time.Second
+	// MediaNextBurst and MediaNextEvery bound a media.play that replaces the add-on's own media while
+	// it still plays or is paused (its queue's next track): no new sound over anything, so it is not
+	// held to MediaPlayBurst nor to quiet hours, only to these.
+	MediaNextBurst = 10
+	MediaNextEvery = 2 * time.Second
 	// MaxURL, MaxTitle and MaxMediaStartMs bound a media.play.
 	MaxURL          = 2048
 	MaxTitle        = 100
