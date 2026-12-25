@@ -293,25 +293,23 @@ func camssRepacker(spec camssSpec) func([]byte) []byte {
 // is line h-1-y of the input, read from its end, so pixel x is the input's w-1-x. w is a multiple of
 // four, and every line holds exactly w pixels from its start.
 func repackCAMSSTurned(raw, out []byte, line, w, h int) {
-	var p [4]uint16
+	// Worked out a byte at a time from the input group's, with no pixel in between: a whole frame is
+	// turned 30 times a second, and the first version, through four 16-bit pixels, kept most of a
+	// core busy on the Smart Display 8.
+	n := w / 4 * 5 // bytes of a line, in and out
 	for y := 0; y < h; y++ {
-		in := raw[(h-1-y)*line : (h-y)*line]
-		o := out[y*w*10/8:]
-		for x := 0; x < w; x += 4 {
-			// Output pixels x..x+3 are input pixels w-1-x down to w-4-x: one input group, backwards.
-			gi := (w - 4 - x) / 4 * 5
+		in := raw[(h-1-y)*line:][:n:n]
+		o := out[y*n:][:n:n]
+		for gi, oi := n-5, 0; gi >= 0; gi, oi = gi-5, oi+5 {
+			// Output pixels oi/5*4.. are the input group's four, backwards: p0 is input 3, p3 input 0.
 			g := in[gi : gi+5 : gi+5]
-			lo := g[4]
-			p[3] = uint16(g[0])<<2 | uint16(lo&3)
-			p[2] = uint16(g[1])<<2 | uint16(lo>>2&3)
-			p[1] = uint16(g[2])<<2 | uint16(lo>>4&3)
-			p[0] = uint16(g[3])<<2 | uint16(lo>>6)
-			q := o[x/4*5 : x/4*5+5 : x/4*5+5]
-			q[0] = byte(p[0])
-			q[1] = byte(p[0]>>8) | byte(p[1]<<2)
-			q[2] = byte(p[1]>>6) | byte(p[2]<<4)
-			q[3] = byte(p[2]>>4) | byte(p[3]<<6)
-			q[4] = byte(p[3] >> 2)
+			q := o[oi : oi+5 : oi+5]
+			lo, g0, g1, g2, g3 := g[4], g[0], g[1], g[2], g[3]
+			q[0] = g3<<2 | lo>>6
+			q[1] = g3>>6 | g2<<4 | lo>>4&3<<2
+			q[2] = g2>>4 | g1<<6 | lo>>2&3<<4
+			q[3] = g1>>2 | lo&3<<6
+			q[4] = g0
 		}
 	}
 }

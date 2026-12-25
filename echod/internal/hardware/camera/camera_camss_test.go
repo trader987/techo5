@@ -109,3 +109,36 @@ func TestRepackCAMSSTurned(t *testing.T) {
 		}
 	}
 }
+
+// The turned repack is the same, pixel for pixel, as turning the unpacked frame, on random frames.
+func TestRepackCAMSSTurnedRandom(t *testing.T) {
+	const w, h, line = 64, 5, 96
+	raw := make([]byte, line*h)
+	for i := range raw {
+		raw[i] = byte(i*131 + i/7)
+	}
+	out := make([]byte, w*10/8*h)
+	repackCAMSSTurned(raw, out, line, w, h)
+	got := make([]uint16, w)
+	for y := 0; y < h; y++ {
+		unpackLine(out[y*w*10/8:(y+1)*w*10/8], got)
+		in := raw[(h-1-y)*line:]
+		for x := range got {
+			sx := w - 1 - x
+			g := in[sx/4*5:]
+			want := uint16(g[sx%4])<<2 | uint16(g[4]>>(2*(sx%4))&3)
+			if got[x] != want {
+				t.Fatalf("pixel (%d,%d) = %d, want %d", x, y, got[x], want)
+			}
+		}
+	}
+}
+
+func BenchmarkRepackCAMSSTurned(b *testing.B) {
+	const w, h, line = 1296, 972, 1624
+	raw := make([]byte, line*h)
+	out := make([]byte, w*10/8*h)
+	for b.Loop() {
+		repackCAMSSTurned(raw, out, line, w, h)
+	}
+}
