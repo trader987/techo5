@@ -1,6 +1,7 @@
 package addonhost
 
 import (
+	"errors"
 	"net"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ type players interface {
 	pauseVideo()
 	resumeVideo()
 	stopVideo(id uint64)
+	seekVideo(id uint64, to time.Duration) error
 
 	playAudio(url string, t *media.Title)
 	// audioNamed is what the track started with t is doing while it is loaded (media.Stream.Named).
@@ -45,7 +47,17 @@ func (devicePlayers) videoNow() video.State                     { return video.C
 func (devicePlayers) pauseVideo()                               { video.Pause() }
 func (devicePlayers) resumeVideo()                              { video.Resume() }
 func (devicePlayers) stopVideo(id uint64)                       { video.StopID(id) }
-func (devicePlayers) playAudio(url string, t *media.Title)      { media.Get().PlayNamed(url, t) }
+func (devicePlayers) seekVideo(id uint64, to time.Duration) error {
+	if ok, known := video.Seekable(id); known && !ok {
+		return errNotSeekable
+	}
+	return video.Seek(id, to)
+}
+
+// errNotSeekable is a video that cannot be moved through: a live stream, one that says no length.
+var errNotSeekable = errors.New("this video cannot be moved through")
+
+func (devicePlayers) playAudio(url string, t *media.Title) { media.Get().PlayNamed(url, t) }
 func (devicePlayers) audioNamed(t *media.Title) (bool, bool, time.Duration, bool) {
 	return media.Get().Named(t)
 }
@@ -103,9 +115,18 @@ func (d *device) Media(id, op string, p addonapi.MediaPlay) (string, error) {
 			case addonapi.OpMediaStop:
 				d.end(id, vid, addonapi.MediaStoppedByAddon)
 				pl.stopVideo(vid.vid)
+			case addonapi.OpMediaSeek:
+				if err := pl.seekVideo(vid.vid, time.Duration(p.StartMs)*time.Millisecond); errors.Is(err, errNotSeekable) {
+					return "", addonapi.Errorf(addonapi.CodeBadRequest, "%v", err)
+				} else if err != nil {
+					return "", asAPIError(addonapi.CodeUnavailable, err)
+				}
 			}
 			return "", nil
 		}
+	}
+	if op == addonapi.OpMediaSeek {
+		return "", addonapi.Errorf(addonapi.CodeBadRequest, "media.seek moves a video the add-on started, while it plays")
 	}
 	if audLive {
 		if _, _, _, ok := pl.audioNamed(aud.title); ok {
@@ -142,6 +163,8 @@ func (d *device) start(id string, p addonapi.MediaPlay) (string, error) {
 			Title:  p.Title,
 			Origin: video.FromAddon,
 			Start:  time.Duration(p.StartMs) * time.Millisecond,
+			// Refused by Play as the picture's address is when it names the device itself.
+			AudioURL: p.AudioURL,
 		})
 		if err != nil {
 			return "", asAPIError(addonapi.CodeUnavailable, err)

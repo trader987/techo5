@@ -851,6 +851,9 @@ func TestMedia(t *testing.T) {
 		"neg start":   {URL: "http://x/a.mp4", Kind: "video", StartMs: -1},
 		"huge start":  {URL: "http://x/a.mp4", Kind: "video", StartMs: addonapi.MaxMediaStartMs + 1},
 		"audio start": {URL: "http://x/a.mp3", Kind: "audio", StartMs: 5000},
+		"audio sound": {URL: "http://x/a.mp3", Kind: "audio", AudioURL: "http://x/b.m4a"},
+		"sound file":  {URL: "http://x/v.mp4", Kind: "video", AudioURL: "file:///etc/passwd"},
+		"sound long":  {URL: "http://x/v.mp4", Kind: "video", AudioURL: "http://x/" + strings.Repeat("a", addonapi.MaxURL)},
 	} {
 		if err := c.Call(ctx(t), addonapi.OpMediaPlay, m, nil); code(err) != addonapi.CodeBadRequest {
 			t.Errorf("%s: %v", name, err)
@@ -859,7 +862,13 @@ func TestMedia(t *testing.T) {
 	if err := c.PlayMediaAt(ctx(t), addonapi.MediaVideo, "https://mealie.local/film.mp4", "Film", 90*time.Second); err != nil {
 		t.Fatalf("PlayMediaAt: %v", err)
 	}
-	if got := strings.Join(r.d.media, "|"); got != "media.play video https://mealie.local/step.mp4|media.pause  |media.play video https://mealie.local/film.mp4@90000" {
+	if err := c.SeekMedia(ctx(t), 5*time.Minute); err != nil {
+		t.Fatalf("SeekMedia: %v", err)
+	}
+	if err := c.Call(ctx(t), addonapi.OpMediaSeek, addonapi.MediaSeek{PositionMs: -1}, nil); code(err) != addonapi.CodeBadRequest {
+		t.Errorf("negative seek: %v", err)
+	}
+	if got := strings.Join(r.d.media, "|"); got != "media.play video https://mealie.local/step.mp4|media.pause  |media.play video https://mealie.local/film.mp4@90000|media.seek video @300000" {
 		t.Errorf("media %q", got)
 	}
 

@@ -452,6 +452,8 @@ func (d *fake) Media(id, op string, p addonapi.MediaPlay) (string, error) {
 			d.setLocked(addonapi.MediaPlaying, -1)
 		case addonapi.OpMediaStop:
 			end = d.endLocked(addonapi.MediaStoppedByAddon)
+		case addonapi.OpMediaSeek:
+			d.setLocked(d.media.State, time.Duration(p.StartMs)*time.Millisecond)
 		}
 	}
 	d.mu.Unlock()

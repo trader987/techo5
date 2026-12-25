@@ -588,3 +588,35 @@ func TestDecodeArgsThroughASizeChange(t *testing.T) {
 		t.Errorf("%d frames from a 4 second stream at 25 a second, want about 100", n)
 	}
 }
+
+// A sound of its own (Request.AudioURL) is the second input, started where the picture is, with the
+// network's options of its own, and the sound mapped from it; the hardware path's the same.
+func TestDecodeArgsSoundOfItsOwn(t *testing.T) {
+	d := Decoding{URL: "https://198.51.100.20/v.m3u8", AudioURL: "https://198.51.100.21/a.m3u8",
+		Info:   Info{Width: 1280, Height: 720, FPS: 30, VideoCodec: "h264", AudioIndex: 0, AudioInput: 1},
+		Screen: Screen{W: 1280, H: 800}, Start: 90 * time.Second}
+	for name, a := range map[string][]string{"cores": DecodeArgs(d), "hardware": DemuxArgs(d)} {
+		var ins []int
+		for i, s := range a {
+			if s == "-i" {
+				ins = append(ins, i)
+			}
+		}
+		if len(ins) != 2 || a[ins[0]+1] != d.URL || a[ins[1]+1] != d.AudioURL {
+			t.Fatalf("%s: inputs %q", name, a)
+		}
+		between := a[ins[0]+2 : ins[1]]
+		if i := slices.Index(between, "-ss"); i < 0 || between[i+1] != "90.000" || !slices.Contains(between, "-tls_verify") {
+			t.Errorf("%s: the sound's input options %q", name, between)
+		}
+		if !slices.Contains(a, "1:a:0") || slices.Contains(a, "0:a:0") || !slices.Contains(a, "0:v:0") {
+			t.Errorf("%s: maps %q", name, a)
+		}
+	}
+	// Without one, as before: one input, the sound from it.
+	d.AudioURL = ""
+	d.Info.AudioInput = 0
+	if a := DecodeArgs(d); strings.Count(strings.Join(a, " "), " -i ") != 1 || !slices.Contains(a, "0:a:0") {
+		t.Errorf("one input: %q", a)
+	}
+}

@@ -5,6 +5,7 @@ package video
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -59,6 +60,7 @@ type session struct {
 	id      uint64
 	req     Request
 	u       *url.URL
+	au      *url.URL // the sound's own address (Request.AudioURL), nil when it is in u
 	ctx     context.Context
 	cancel  context.CancelFunc
 	screen  Screen
@@ -252,6 +254,10 @@ func (s *session) setExtClock(at time.Duration, paused bool, rate float64) {
 func newSession(id uint64, req Request, u *url.URL, scr Screen, panelW, panelH int) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{id: id, req: req, u: u, ctx: ctx, cancel: cancel, screen: scr, panelW: panelW, panelH: panelH}
+	if req.AudioURL != "" {
+		// Checked by Play; a seek's session carries it on.
+		s.au, _ = CheckURL(req.AudioURL)
+	}
 	s.cond = sync.NewCond(&s.mu)
 	s.most = max(queueBytes/max(FrameBytes(panelW, panelH), 1), 3)
 	return s
@@ -332,6 +338,14 @@ func (s *session) aspect0() Aspect {
 	return s.aspect
 }
 
+// auString is the sound's own address, "" when the sound is in the picture's.
+func (s *session) auString() string {
+	if s.au == nil {
+		return ""
+	}
+	return s.au.String()
+}
+
 // sound0 is the sound's source, once there is one.
 func (s *session) sound0() *soundSource {
 	s.mu.Lock()
@@ -378,6 +392,21 @@ func (s *session) play(insecure bool) (error, bool) {
 		if err != nil {
 			return err, false
 		}
+		if s.au != nil {
+			// The sound is the second input: its stream is the first sound in it, the picture's own
+			// (if it had any) left alone.
+			sound, err := probe(s.ctx, s.au.String(), insecure, proxy)
+			if s.ctx.Err() != nil {
+				return nil, false
+			}
+			if err != nil && sound.AudioIndex < 0 {
+				return fmt.Errorf("the sound: %w", err), false
+			}
+			if sound.AudioIndex < 0 {
+				return errors.New("the sound's address has no sound"), false
+			}
+			info.AudioIndex, info.AudioCodec, info.AudioInput = sound.AudioIndex, sound.AudioCodec, 1
+		}
 		s.mu.Lock()
 		s.info, s.rate, s.probed = info, FrameRate(info.FPS), true
 		s.sound = info.AudioIndex >= 0
@@ -403,7 +432,7 @@ func (s *session) play(insecure bool) (error, bool) {
 	s.mu.Unlock()
 	s.changed()
 
-	dec, readErr, err := s.decode(Decoding{URL: s.u.String(), Info: info, Screen: s.screen, CAFile: caFileIf(), Insecure: insecure, Proxy: proxy, Start: from, Aspect: aspect})
+	dec, readErr, err := s.decode(Decoding{URL: s.u.String(), AudioURL: s.auString(), Info: info, Screen: s.screen, CAFile: caFileIf(), Insecure: insecure, Proxy: proxy, Start: from, Aspect: aspect})
 	if err != nil {
 		return err, false
 	}

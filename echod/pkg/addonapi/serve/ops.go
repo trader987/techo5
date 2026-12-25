@@ -42,6 +42,7 @@ var needs = map[string]string{
 	addonapi.OpMediaPause:         addonapi.CapMedia,
 	addonapi.OpMediaResume:        addonapi.CapMedia,
 	addonapi.OpMediaStop:          addonapi.CapMedia,
+	addonapi.OpMediaSeek:          addonapi.CapMedia,
 	addonapi.OpMediaStatus:        addonapi.CapMedia,
 	addonapi.OpNowPlayingSet:      addonapi.CapNowPlaying,
 	addonapi.OpTransportReply:     addonapi.CapNowPlaying,
@@ -369,6 +370,7 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, err
 		}
 		u, err := url.Parse(m.URL)
+		au, aerr := url.Parse(m.AudioURL)
 		switch {
 		case m.Kind != addonapi.MediaVideo && m.Kind != addonapi.MediaAudio:
 			return nil, bad("media is a %q or an %q", addonapi.MediaVideo, addonapi.MediaAudio)
@@ -380,6 +382,10 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("start_ms is between 0 and %d", addonapi.MaxMediaStartMs)
 		case m.StartMs > 0 && m.Kind != addonapi.MediaVideo:
 			return nil, bad("start_ms is only for %q", addonapi.MediaVideo)
+		case m.AudioURL != "" && m.Kind != addonapi.MediaVideo:
+			return nil, bad("audio_url is only for %q", addonapi.MediaVideo)
+		case m.AudioURL != "" && (len(m.AudioURL) > addonapi.MaxURL || aerr != nil || (au.Scheme != "http" && au.Scheme != "https") || au.Host == ""):
+			return nil, bad("audio_url is an http or https address of at most %d characters", addonapi.MaxURL)
 		case s.Device.Quiet() && !s.consumeTapForMedia(c.a):
 			return nil, addonapi.Errorf(addonapi.CodeBusy, "it is quiet hours on this device")
 		}
@@ -403,6 +409,22 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, err
 		}
 		return s.Device.MediaStatus(g.ID), nil
+
+	case addonapi.OpMediaSeek:
+		var m addonapi.MediaSeek
+		if err := args(req, &m); err != nil {
+			return nil, err
+		}
+		if m.PositionMs < 0 || m.PositionMs > addonapi.MaxMediaStartMs {
+			return nil, bad("position_ms is between 0 and %d", addonapi.MaxMediaStartMs)
+		}
+		// Moving what already plays is no new sound: allowed in quiet hours, as a pause is. The place
+		// goes to the device as a play's start would (Device.Media).
+		if _, err := s.Device.Media(g.ID, req.Op, addonapi.MediaPlay{Kind: addonapi.MediaVideo, StartMs: m.PositionMs}); err != nil {
+			return nil, err
+		}
+		s.MediaChanged(g.ID)
+		return nil, nil
 
 	case addonapi.OpMediaPause, addonapi.OpMediaResume, addonapi.OpMediaStop:
 		if err := args(req, &addonapi.None{}); err != nil {

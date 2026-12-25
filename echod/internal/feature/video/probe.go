@@ -30,6 +30,10 @@ type Info struct {
 	// kind (ffmpeg's 0:v:N and 0:a:N); AudioIndex is -1 when there is no sound to play.
 	VideoIndex, AudioIndex int
 
+	// AudioInput is the input the sound is in: 0, the picture's, or 1 for a sound of its own
+	// (Decoding.AudioURL).
+	AudioInput int
+
 	// VideoCodec and AudioCodec are their codecs, for the log.
 	VideoCodec, AudioCodec string
 

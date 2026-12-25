@@ -67,6 +67,10 @@ func (f *fakePlayers) setVideo(phase video.Phase, pos, dur time.Duration) {
 
 func (f *fakePlayers) pauseVideo()  { f.setVideo(video.Paused, f.videoNow().Pos, f.videoNow().Dur) }
 func (f *fakePlayers) resumeVideo() { f.setVideo(video.Playing, f.videoNow().Pos, f.videoNow().Dur) }
+func (f *fakePlayers) seekVideo(_ uint64, to time.Duration) error {
+	f.setVideo(f.videoNow().Phase, to, f.videoNow().Dur)
+	return nil
+}
 
 // stopVideo is video.StopID, and video.Stop (the Stop button) for the video up.
 func (f *fakePlayers) stopVideo(id uint64) {
@@ -320,5 +324,47 @@ func TestAddonVideoStartMs(t *testing.T) {
 	fp.mu.Unlock()
 	if gotStart != 754*time.Second {
 		t.Errorf("video Start = %v, want 754s", gotStart)
+	}
+}
+
+// media.seek moves the add-on's own video while it plays, and nothing once it is not the add-on's.
+func TestAddonVideoSeek(t *testing.T) {
+	fp, c, states := mediaRig(t)
+	if err := c.SeekMedia(mctx(t), time.Minute); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("seek with nothing started: %v", err)
+	}
+	m, err := c.StartMedia(mctx(t), addonapi.MediaVideo, "http://192.0.2.1/film.mp4", "Film")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, states, m, addonapi.MediaBuffering, "")
+	fp.setVideo(video.Playing, time.Minute, time.Hour)
+	want(t, states, m, addonapi.MediaPlaying, "")
+	if err := c.SeekMedia(mctx(t), 25*time.Minute); err != nil {
+		t.Fatalf("SeekMedia: %v", err)
+	}
+	if pos := fp.videoNow().Pos; pos != 25*time.Minute {
+		t.Errorf("moved to %v", pos)
+	}
+	if _, err := fp.playVideo(video.Request{URL: "http://192.0.2.9/other.mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SeekMedia(mctx(t), time.Minute); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("seek of somebody else's video: %v", err)
+	}
+}
+
+// A video's own sound address goes to the player with it.
+func TestAddonVideoAudioURL(t *testing.T) {
+	fp, c, _ := mediaRig(t)
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo,
+		AudioURL: "http://192.0.2.2/a.m3u8"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fp.mu.Lock()
+	got := fp.vidReq.AudioURL
+	fp.mu.Unlock()
+	if got != "http://192.0.2.2/a.m3u8" {
+		t.Errorf("AudioURL %q", got)
 	}
 }

@@ -172,11 +172,20 @@ const (
 
 // MediaPlay is media.play: a video full screen, or audio on the speaker, from an http(s) address.
 // StartMs, for a video with a length, begins playback that many milliseconds in (0..MaxMediaStartMs).
+// AudioURL, for a video only, is where its sound is when URL has the picture alone: held to what URL
+// is, and played from the same place.
 type MediaPlay struct {
-	URL     string `json:"url"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title,omitempty"`
-	StartMs int64  `json:"start_ms,omitempty"`
+	URL      string `json:"url"`
+	Kind     string `json:"kind"`
+	Title    string `json:"title,omitempty"`
+	StartMs  int64  `json:"start_ms,omitempty"`
+	AudioURL string `json:"audio_url,omitempty"`
+}
+
+// MediaSeek is media.seek: the add-on's video moved to PositionMs (0..MaxMediaStartMs), where a video
+// with a length can be moved through.
+type MediaSeek struct {
+	PositionMs int64 `json:"position_ms"`
 }
 
 // MediaStarted is media.play's answer: the id the media.state events of what it started carry.

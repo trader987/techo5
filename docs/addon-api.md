@@ -105,7 +105,7 @@ Each is one line on the consent screen, word for word:
 | `keepawake` | Keeps the screen on while you use it. | `awake.hold`, `awake.renew`, `awake.release` |
 | `settings` | Has settings of its own on this page. | `settings.get`, `settings.reply` |
 | `entities` | Adds entities to Home Assistant: *sensor.step*. | `entity.set` |
-| `media` | Plays video and audio from the network on this device. | `media.play`, `media.pause`, `media.resume`, `media.stop`, `media.status` |
+| `media` | Plays video and audio from the network on this device. | `media.play`, `media.pause`, `media.resume`, `media.stop`, `media.seek`, `media.status` |
 | `radio.control` | Sees this device's radio stations and plays them on its radio. | `radio.list`, `radio.play`, `radio.stop`, `radio.status`; the `radio.state` event (requires `radio1`; the Shows and the Spot; refused on the Dots) |
 | `audio.play` | Plays its own audio on this device's speaker, whenever it runs, and is told when the device needs the speaker (a call, a voice request, an alarm). | `audio.state` events; `audio.sock`, beside the socket in `TECHO5_ADDON_API`, takes what `panel`'s does (S16_LE, 48000 Hz, stereo) for as long as the add-on runs, on every device, the Dots too. The PCM is not checked: anything but S16_LE, 48000 Hz, stereo plays as noise at the user's volume. Connect to play, close when quiet; after 3 s with nothing sent the speaker is given back to what was playing, and the next audio takes it again, with the connection left open. While `audio.state` says the stream is held, it keeps its place however long it is quiet. Quiet hours do not silence it: as for music, the night volume (none unless one is set) turns the device down once as they start and holds what a phone's or a room's volume slider may raise it to afterwards; the device's own buttons still go higher. Not with `panel` (requires `audio1`). |
 | `nowplaying` | Shows what it plays on this device and gets the play, pause and skip buttons pressed for it. | `nowplaying.set`, `transport.reply`; the `transport` event (requires `nowplaying1`; only beside `audio.play`) |
@@ -453,16 +453,21 @@ characters with no control character. A button has no state. At most 5
 a second for each entity, and 5 a second for all of them together; setting the state an entity has
 already costs nothing and is not sent on. States are not saved: set them again after `hello`.
 
-### media.play, media.pause, media.resume, media.stop
+### media.play, media.pause, media.resume, media.stop, media.seek
 
 `media.play` `{"url": "https://…", "kind": "video", "title": "Step 3", "start_ms": 754000}` plays a
 video full screen (not on a Dot: `unavailable`), or with `"kind": "audio"` audio on the speaker, from
 an http or https address of at most 2048 characters, never from the device itself, loopback or link-local, whatever the name
 resolves to. Its `title` is at most 100 characters, without control characters. Optional `"start_ms"` (`0` to `86400000`, `"video"` only) begins a seekable video that
-many milliseconds in; a live stream with no length starts where it is. At most 3 at once, then one
+many milliseconds in; a live stream with no length starts where it is. Optional `"audio_url"` (`"video"`
+only), held to what `url` is, is where the sound is when `url` has the picture alone, as a site that
+keeps them apart serves them: both are played together, from the same place. At most 3 at once, then one
 every 30 seconds. It answers `{"media": "7"}`, the id the `media.state` events of what it started
 carry. `media.pause`, `media.resume` and `media.stop` act on what the add-on started, while it is
-still what plays, and on nothing else (`bad_request`). `media.play` and `media.resume` are `busy` in
+still what plays, and on nothing else (`bad_request`). `media.seek` `{"position_ms": 300000}` moves the
+add-on's video there (`0` to `86400000`), the way its seek bar on the screen does, keeping its id; a live
+stream, or audio, is `bad_request`. Seeking is not a `media.play`, and is not counted with them.
+`media.play` and `media.resume` are `busy` in
 quiet hours, unless called once within 5 seconds of a tap on the add-on's tile, card or page on this
 device's own screen.
 

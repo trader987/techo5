@@ -129,7 +129,8 @@ type Device interface {
 	// SetEntity sets one of the add-on's entities, checked against its declaration.
 	SetEntity(id string, e addonapi.Entity, state any) error
 	// Media plays (op media.play, with p), pauses, resumes or stops the add-on's video or audio, and
-	// only its own. A play answers the id its media.state events carry.
+	// only its own, or moves its video (media.seek, to p.StartMs). A play answers the id its
+	// media.state events carry.
 	Media(id, op string, p addonapi.MediaPlay) (string, error)
 	// MediaStatus is what the add-on's latest media is doing: State idle when it started none. It is
 	// about the add-on's own media only, never what else plays. The device tells the server when it may

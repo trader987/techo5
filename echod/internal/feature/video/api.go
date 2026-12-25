@@ -56,6 +56,11 @@ type Request struct {
 	// Start is where in the video to begin: zero for its start, else where a seek moved it to (Seek).
 	// A video that says no length (a live stream) starts where it is, whatever this says.
 	Start time.Duration
+
+	// AudioURL, when set, is where the sound is, the picture alone being at URL: a site that keeps
+	// them apart (YouTube's own formats) is played without a server to put them together again. It is
+	// held to what URL is, and played from the same place in it.
+	AudioURL string
 }
 
 // StreamRequest is a pipe-fed hardware-only video stream from an add-on (videostream1).

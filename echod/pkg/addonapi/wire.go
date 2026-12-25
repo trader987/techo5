@@ -174,6 +174,7 @@ const (
 	OpMediaPause    = "media.pause"
 	OpMediaResume   = "media.resume"
 	OpMediaStop     = "media.stop"
+	OpMediaSeek     = "media.seek"
 	OpMediaStatus   = "media.status"
 
 	// With the nowplaying capability (nowplaying.go).
