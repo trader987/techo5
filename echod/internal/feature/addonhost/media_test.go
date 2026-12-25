@@ -2,6 +2,7 @@ package addonhost
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -26,8 +27,15 @@ type fakePlayers struct {
 	at     time.Duration
 
 	vidReq         video.Request
+	skipper        media.NamedSkipper
 	ended          func(media.NamedEnd)
 	audioCh, vidCh func()
+}
+
+func (f *fakePlayers) takeSkips(n media.NamedSkipper) {
+	f.mu.Lock()
+	f.skipper = n
+	f.mu.Unlock()
 }
 
 func (f *fakePlayers) listen(ended func(media.NamedEnd), audio, vid func()) {
@@ -425,5 +433,42 @@ func TestAddonArtistRefused(t *testing.T) {
 		if err := c.Call(mctx(t), addonapi.OpMediaPlay, p, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
 			t.Errorf("%+v: %v", p, err)
 		}
+	}
+}
+
+// Audio started with skip takes the device's next and previous while it is the add-on's: they come to the
+// add-on as media.skip, and nothing of it once something else plays.
+func TestAddonAudioSkip(t *testing.T) {
+	fp, c, states := mediaRig(t)
+	var started addonapi.MediaStarted
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/song.m4a", Kind: addonapi.MediaAudio,
+		Title: "Song", Skip: true}, &started); err != nil {
+		t.Fatal(err)
+	}
+	want(t, states, started.Media, addonapi.MediaBuffering, "")
+	fp.mu.Lock()
+	n, title := fp.skipper, fp.audio
+	fp.mu.Unlock()
+	if n == nil || !n.Reaches(title) {
+		t.Fatalf("skips not taken: %v", n)
+	}
+	n.Skip(title, media.TransportPrevious)
+	select {
+	case ev := <-c.Events():
+		var sk addonapi.MediaSkip
+		if ev.Event != addonapi.EventMediaSkip || json.Unmarshal(ev.Data, &sk) != nil || sk.Media != started.Media || sk.Command != addonapi.TransportPrevious {
+			t.Errorf("event %s %s", ev.Event, ev.Data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no media.skip")
+	}
+	other := &media.Title{Title: "the news"}
+	fp.playAudio("http://192.0.2.2/news.mp3", other, 0)
+	want(t, states, started.Media, addonapi.MediaStopped, addonapi.MediaReplaced)
+	if n.Reaches(title) || n.Reaches(other) {
+		t.Error("skips reach what is no longer the add-on's")
+	}
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/film.mp4", Kind: addonapi.MediaVideo, Skip: true}, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("skip for a video: %v", err)
 	}
 }

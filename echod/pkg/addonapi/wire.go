@@ -217,6 +217,7 @@ const (
 	EventSettingsTest  = "settings.test"
 	EventEntityCommand = "entity.command"
 	EventMediaState    = "media.state"
+	EventMediaSkip     = "media.skip"
 	// EventAudioState is whether the device holds an audio.play add-on's stream (AudioState).
 	EventAudioState = "audio.state"
 

@@ -38,6 +38,8 @@ type players interface {
 	// listen wires the players' hooks: a named track's end, the room's music changing, the video
 	// changing. Each runs on whatever changed it, and must not block.
 	listen(audioEnded func(media.NamedEnd), audioChanged, videoChanged func())
+	// takeSkips has the media player pass next and previous for named tracks to n.
+	takeSkips(n media.NamedSkipper)
 }
 
 // devicePlayers is the device's own players.
@@ -64,9 +66,11 @@ func (devicePlayers) playAudio(url string, t *media.Title, from time.Duration) {
 func (devicePlayers) audioNamed(t *media.Title) (bool, bool, time.Duration, bool) {
 	return media.Get().Named(t)
 }
-func (devicePlayers) pauseAudio()  { media.Get().Pause() }
-func (devicePlayers) resumeAudio() { media.Get().Resume() }
-func (devicePlayers) stopAudio()   { media.Get().Stop() }
+func (devicePlayers) pauseAudio()                    { media.Get().Pause() }
+func (devicePlayers) resumeAudio()                   { media.Get().Resume() }
+func (devicePlayers) stopAudio()                     { media.Get().Stop() }
+func (devicePlayers) takeSkips(n media.NamedSkipper) { media.SetNamedSkipper(n) }
+
 func (devicePlayers) listen(ended func(media.NamedEnd), audio, vid func()) {
 	p := media.Get()
 	p.OnNamedEnd.Listen(ended)
@@ -81,6 +85,7 @@ type played struct {
 	vid   uint64       // a video's id in the video player
 	title *media.Title // an audio track's, the same pointer the media player holds while it is loaded
 	url   string       // an audio track's address, played again from elsewhere in it by media.seek
+	skip  bool         // an audio track whose next and previous go to the add-on (media.skip)
 
 	// last is what it was doing when last looked at, whose position its end says; final is how it
 	// ended, once it has, set once. Both under the device's mu.
@@ -193,7 +198,10 @@ func (d *device) start(id string, p addonapi.MediaPlay) (string, error) {
 		if ip := net.ParseIP(strings.Trim(u.Hostname(), "[]")); ip != nil && netguard.Refused(ip) {
 			return "", addonapi.Errorf(addonapi.CodeBadRequest, "media is not played from the device itself")
 		}
-		rec.title, rec.url = &media.Title{Title: p.Title, Subtitle: p.Artist, Source: name}, p.URL
+		rec.title, rec.url, rec.skip = &media.Title{Title: p.Title, Subtitle: p.Artist, Source: name}, p.URL, p.Skip
+		if p.Skip {
+			d.skips.Do(func() { pl.takeSkips(d) })
+		}
 	}
 	// From the first media.play that is played, not before: a device whose add-ons play nothing has the
 	// players' hooks as they were.
@@ -447,4 +455,36 @@ func (d *device) forget(id string) {
 	delete(d.video, id)
 	delete(d.audio, id)
 	d.mu.Unlock()
+}
+
+// Reaches is whether the track started with t is an add-on's audio started with skip, still its own
+// (media.NamedSkipper).
+func (d *device) Reaches(t *media.Title) bool {
+	_, _, ok := d.skipper(t)
+	return ok
+}
+
+// Skip tells the add-on whose audio t is that next or previous was pressed for it.
+func (d *device) Skip(t *media.Title, how media.Transport) {
+	id, rec, ok := d.skipper(t)
+	if !ok {
+		return
+	}
+	cmd := addonapi.TransportNext
+	if how == media.TransportPrevious {
+		cmd = addonapi.TransportPrevious
+	}
+	d.host.srv.MediaSkip(id, rec.media, cmd)
+}
+
+// skipper is the add-on and media of the live audio started with t and with skip.
+func (d *device) skipper(t *media.Title) (string, *played, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id, rec := range d.audio {
+		if rec.title == t && rec.skip && rec.final == nil {
+			return id, rec, true
+		}
+	}
+	return "", nil, false
 }

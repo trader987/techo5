@@ -1140,6 +1140,9 @@ func (p *Player) SkipReaches() bool {
 	if a := p.addon.Load(); a != nil {
 		return true
 	}
+	if n, _ := p.namedSkips(); n != nil {
+		return true
+	}
 	from := p.Receiving()
 	return from != "" && (receiverControl(from) != nil || receiverSkipReaches(from))
 }
@@ -1214,6 +1217,8 @@ func (p *Player) Transport(t Transport) {
 		// (ReceiverSkip: DLNA's renderer, which tells its controllers) is asked while somebody hears it.
 		if a := p.addon.Load(); a != nil {
 			p.tellAddon(a, t)
+		} else if n, title := p.namedSkips(); n != nil {
+			n.Skip(title, t)
 		} else if from := p.Receiving(); from != "" {
 			if sk, ok := receiverSkipFor(from); ok && sk.reaches() {
 				sk.skip(t)

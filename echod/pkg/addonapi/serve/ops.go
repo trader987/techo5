@@ -386,6 +386,8 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("an artist is at most %d characters", addonapi.MaxTitle)
 		case m.Artist != "" && m.Kind != addonapi.MediaAudio:
 			return nil, bad("artist is only for %q", addonapi.MediaAudio)
+		case m.Skip && m.Kind != addonapi.MediaAudio:
+			return nil, bad("skip is only for %q", addonapi.MediaAudio)
 		case m.AudioURL != "" && m.Kind != addonapi.MediaVideo:
 			return nil, bad("audio_url is only for %q", addonapi.MediaVideo)
 		case m.AudioURL != "" && (len(m.AudioURL) > addonapi.MaxURL || aerr != nil || (au.Scheme != "http" && au.Scheme != "https") || au.Host == ""):

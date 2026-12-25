@@ -464,6 +464,10 @@ many milliseconds in; a live stream with no length starts where it is. Optional 
 only), held to what `url` is, is where the sound is when `url` has the picture alone, as a site that
 keeps them apart serves them: both are played together, from the same place. Optional `"artist"`
 (`"audio"` only, at most 100 characters) is shown under the title where the device shows what plays.
+Optional `"skip": true` (`"audio"` only) says the add-on has a queue of its own: while that audio plays,
+the device's next and previous (the screen's, by voice, from Home Assistant) are offered and come to
+the add-on as a `media.skip` event, `{"media": "7", "command": "next"}` (or `"previous"`), instead of
+stepping through the device's stations; playing what comes next is the add-on's own `media.play`.
 Audio the speaker does not decode itself (it does MP3, Ogg, FLAC and WAV), such as AAC in MP4 or HLS,
 and audio started part way in, play through the device's video decoder, on a device that has one. At most 3 at once, then one
 every 30 seconds. It answers `{"media": "7"}`, the id the `media.state` events of what it started

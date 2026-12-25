@@ -174,7 +174,9 @@ const (
 // StartMs, for a video with a length or audio, begins playback that many milliseconds in
 // (0..MaxMediaStartMs). AudioURL, for a video only, is where its sound is when URL has the picture
 // alone: held to what URL is, and played from the same place. Artist, for audio only, is said under
-// the title where the device shows what plays (at most MaxTitle characters).
+// the title where the device shows what plays (at most MaxTitle characters). Skip, for audio only, says
+// the add-on has a queue of its own: the device's next and previous (the screen's, by voice, from Home
+// Assistant) go to it as a media.skip event while the audio plays, rather than to the device's stations.
 type MediaPlay struct {
 	URL      string `json:"url"`
 	Kind     string `json:"kind"`
@@ -182,6 +184,14 @@ type MediaPlay struct {
 	StartMs  int64  `json:"start_ms,omitempty"`
 	AudioURL string `json:"audio_url,omitempty"`
 	Artist   string `json:"artist,omitempty"`
+	Skip     bool   `json:"skip,omitempty"`
+}
+
+// MediaSkip is the media.skip event: next or previous (TransportNext, TransportPrevious) pressed for the
+// add-on's audio Media, started with skip.
+type MediaSkip struct {
+	Media   string `json:"media"`
+	Command string `json:"command"`
 }
 
 // MediaSeek is media.seek: the add-on's video moved to PositionMs (0..MaxMediaStartMs), where a video
