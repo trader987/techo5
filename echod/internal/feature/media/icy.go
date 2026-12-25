@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -92,13 +93,42 @@ func streamTitle(b []byte) (string, bool) {
 		b = bytes.TrimSuffix(b, []byte("'"))
 	}
 	if utf8.Valid(b) {
-		return string(b), true
+		return unescapeJSON(string(b)), true
 	}
 	r := make([]rune, len(b))
 	for i, c := range b {
 		r[i] = rune(c)
 	}
-	return string(r), true
+	return unescapeJSON(string(r)), true
+}
+
+// unescapeJSON turns the \uXXXX escapes some stations send in a StreamTitle, written out as JSON would
+// ("B.O.B \u0026 Hayley Williams"), into the characters they stand for.
+func unescapeJSON(s string) string {
+	if !strings.Contains(s, `\u`) {
+		return s
+	}
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+6 <= len(s) && s[i+1] == 'u' {
+			if v, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
+				r := rune(v)
+				// A surrogate pair, for a character past the first 65536.
+				if utf16.IsSurrogate(r) && i+12 <= len(s) && s[i+6] == '\\' && s[i+7] == 'u' {
+					if lo, err := strconv.ParseUint(s[i+8:i+12], 16, 16); err == nil {
+						out.WriteRune(utf16.DecodeRune(r, rune(lo)))
+						i += 11
+						continue
+					}
+				}
+				out.WriteRune(r)
+				i += 5
+				continue
+			}
+		}
+		out.WriteByte(s[i])
+	}
+	return out.String()
 }
 
 // sang keeps the StreamTitle t's station just sent, and tells sung when it is new and t still plays.
