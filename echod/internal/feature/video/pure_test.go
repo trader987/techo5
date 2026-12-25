@@ -620,3 +620,21 @@ func TestDecodeArgsSoundOfItsOwn(t *testing.T) {
 		t.Errorf("one input: %q", a)
 	}
 }
+
+// A sound of its own probed alone (YouTube's HLS sound playlist): no picture is an error, as for any
+// video, but the sound in it is still said, for the video it goes with.
+func TestParseProbeSoundAlone(t *testing.T) {
+	const out = `Input #0, hls, from 'https://manifest.googlevideo.com/api/manifest/hls_playlist/itag/234/file/index.m3u8':
+  Duration: 00:03:20.93, start: 0.000000, bitrate: 1 kb/s
+  Program 0 
+  Stream #0:0[0x0]: Audio: aac (LC), 44100 Hz, stereo, fltp, 133 kb/s
+      id3v2_priv.com.apple.streaming.transportStreamTimestamp: \x00\x00\x00\x00\x00\x00\x00\x00
+`
+	i, err := ParseProbe(out)
+	if err == nil {
+		t.Error("no error for a stream with no picture")
+	}
+	if i.AudioIndex != 0 || i.AudioCodec != "aac" {
+		t.Errorf("sound %d %q, want 0 aac", i.AudioIndex, i.AudioCodec)
+	}
+}
