@@ -634,3 +634,40 @@ func fakeMKV(n int) []byte {
 	}
 	return syntheticAt([]byte{0}, false, blocks)
 }
+
+// Under something that leaves it playing (the settings sheet) the video's frames are let go as they
+// fall due, nobody else taking them, so the decoder never stops for room; once it is gone they are
+// left for the screen again.
+func TestAnUnwatchedVideoLetsItsFramesGo(t *testing.T) {
+	f := fake(t, 3000, false) // its picture all made at once, its clock the wall clock
+	if _, err := f.Play(Request{URL: "http://198.51.100.20/a.mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, f, Playing)
+	taken := func() int {
+		f.mu.Lock()
+		s := f.cur
+		f.mu.Unlock()
+		shown, _, _ := s.numbers() // the frames handed out: not those the decoder drops when stuck
+		return shown
+	}
+	f.Unwatched(true)
+	before := taken()
+	deadline := time.Now().Add(5 * time.Second)
+	for taken() < before+5 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if taken() < before+5 {
+		t.Fatalf("unwatched: %d frames taken in 5 s", taken()-before)
+	}
+	if st := f.State(); st.Phase != Playing {
+		t.Errorf("unwatched, the video is %v", st.Phase)
+	}
+	f.Unwatched(false)
+	time.Sleep(200 * time.Millisecond)
+	still := taken()
+	time.Sleep(300 * time.Millisecond)
+	if taken() != still {
+		t.Errorf("watched again, %d frames still let go", taken()-still)
+	}
+}

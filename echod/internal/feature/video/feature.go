@@ -61,6 +61,7 @@ type Feature struct {
 	notNow     map[string]time.Time
 	covered    bool
 	heldByUs   bool // paused because something covered the video, so uncovering carries it on
+	unwatched  bool // something is over the picture that leaves it playing (Unwatched): its frames are let go
 	ended      uint64
 	failed     uint64
 	err        string
@@ -919,6 +920,41 @@ func (f *Feature) State() State {
 		}
 	}
 	return st
+}
+
+// Unwatched is the display saying something is over the picture that leaves the video playing (the
+// settings sheet): its sound goes on, and its frames are let go as they fall due, as nothing shows
+// them. Left in the queue they would fill it, and the decoder, which makes the picture and the sound
+// together, would stop for room, the sound with it.
+func (f *Feature) Unwatched(on bool) {
+	f.mu.Lock()
+	was := f.unwatched
+	f.unwatched = on
+	f.mu.Unlock()
+	if on && !was {
+		go f.letGo()
+	}
+}
+
+// letGo takes the frames as they fall due and gives them back at once, while the video is unwatched.
+func (f *Feature) letGo() {
+	for {
+		f.mu.Lock()
+		on := f.unwatched
+		f.mu.Unlock()
+		if !on {
+			return
+		}
+		fr, wait, ok := f.Next()
+		switch {
+		case fr != nil:
+			f.Done(fr)
+		case !ok:
+			time.Sleep(50 * time.Millisecond) // not started yet, or over: looked at again
+		default:
+			time.Sleep(min(max(wait, 2*time.Millisecond), 100*time.Millisecond))
+		}
+	}
 }
 
 // Next is the frame due on the screen now, or how long until one is; ok is false with no picture to
