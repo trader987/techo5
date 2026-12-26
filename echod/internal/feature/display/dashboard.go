@@ -571,7 +571,10 @@ func (d *Display) handleTapped(x, y int, streamed bool) bool {
 func (r *renderer) drawnDashboard(s scene) {
 	r.dashSlideshow = s.slideshow
 	defer func() { r.dashSlideshow = nil }()
-	r.dashPage(s.drawn, s.dashScroll, s.dashAdjust, r.dst.Rect, s.dashTiles, s.dashLayout)
+	area := r.dst.Rect
+	r.inBands(&r.bands, func(p *paint) {
+		p.dashPage(s.drawn, s.dashScroll, s.dashAdjust, area, s.dashTiles, s.dashLayout)
+	})
 	if !s.dashSheetUp() {
 		timers := r.planDashTimers(s, r.h)
 		if !r.pressOnTimers(timers) {
