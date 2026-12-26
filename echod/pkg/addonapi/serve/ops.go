@@ -42,6 +42,7 @@ var needs = map[string]string{
 	addonapi.OpMediaPause:         addonapi.CapMedia,
 	addonapi.OpMediaResume:        addonapi.CapMedia,
 	addonapi.OpMediaStop:          addonapi.CapMedia,
+	addonapi.OpMediaSeek:          addonapi.CapMedia,
 	addonapi.OpMediaStatus:        addonapi.CapMedia,
 	addonapi.OpNowPlayingSet:      addonapi.CapNowPlaying,
 	addonapi.OpTransportReply:     addonapi.CapNowPlaying,
@@ -96,6 +97,8 @@ var needs = map[string]string{
 	addonapi.OpWakeUnregister:     addonapi.CapWakeDetect,
 	addonapi.OpWakeStatus:         addonapi.CapWakeDetect,
 	addonapi.OpWakeReport:         addonapi.CapWakeDetect,
+	addonapi.OpDialAdvertise:      addonapi.CapDial,
+	addonapi.OpDialWithdraw:       addonapi.CapDial,
 }
 
 func bad(format string, a ...any) error {
@@ -368,7 +371,12 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 		if err := args(req, &m); err != nil {
 			return nil, err
 		}
+		// What the add-on already plays (or holds paused) replaced by its next: no new sound over
+		// anything, so neither quiet hours nor the play limit hold it back, only its own (MediaNextBurst).
+		st := s.Device.MediaStatus(g.ID).State
+		next := st == addonapi.MediaPlaying || st == addonapi.MediaPaused || st == addonapi.MediaBuffering
 		u, err := url.Parse(m.URL)
+		au, aerr := url.Parse(m.AudioURL)
 		switch {
 		case m.Kind != addonapi.MediaVideo && m.Kind != addonapi.MediaAudio:
 			return nil, bad("media is a %q or an %q", addonapi.MediaVideo, addonapi.MediaAudio)
@@ -378,16 +386,37 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, bad("a title is at most %d characters", addonapi.MaxTitle)
 		case m.StartMs < 0 || m.StartMs > addonapi.MaxMediaStartMs:
 			return nil, bad("start_ms is between 0 and %d", addonapi.MaxMediaStartMs)
-		case m.StartMs > 0 && m.Kind != addonapi.MediaVideo:
-			return nil, bad("start_ms is only for %q", addonapi.MediaVideo)
-		case s.Device.Quiet() && !s.consumeTapForMedia(c.a):
+		case utf8.RuneCountInString(m.Artist) > addonapi.MaxTitle || strings.ContainsFunc(m.Artist, control):
+			return nil, bad("an artist is at most %d characters", addonapi.MaxTitle)
+		case m.Artist != "" && m.Kind != addonapi.MediaAudio:
+			return nil, bad("artist is only for %q", addonapi.MediaAudio)
+		case m.Skip && m.Kind != addonapi.MediaAudio:
+			return nil, bad("skip is only for %q", addonapi.MediaAudio)
+		case m.Stream != nil && m.Kind != addonapi.MediaVideo:
+			return nil, bad("stream is only for %q", addonapi.MediaVideo)
+		case m.Stream != nil && addonapi.ValidMediaStream(*m.Stream) != nil:
+			return nil, bad("%v", addonapi.ValidMediaStream(*m.Stream))
+		case m.AudioURL != "" && m.Kind != addonapi.MediaVideo:
+			return nil, bad("audio_url is only for %q", addonapi.MediaVideo)
+		case m.AudioURL != "" && (len(m.AudioURL) > addonapi.MaxURL || aerr != nil || (au.Scheme != "http" && au.Scheme != "https") || au.Host == ""):
+			return nil, bad("audio_url is an http or https address of at most %d characters", addonapi.MaxURL)
+		case !next && s.Device.Quiet() && !s.consumeTapForMedia(c.a):
 			return nil, addonapi.Errorf(addonapi.CodeBusy, "it is quiet hours on this device")
 		}
 		s.mu.Lock()
-		ok := c.a.plays.take(s.Now())
+		var ok bool
+		if next {
+			ok = c.a.nexts.take(s.Now())
+		} else {
+			ok = c.a.plays.take(s.Now())
+		}
 		s.mu.Unlock()
 		if !ok {
 			s.strike(c.a)
+			if next {
+				return nil, addonapi.Errorf(addonapi.CodeRateLimited, "media.play replacing what plays %d at once, then once every %v",
+					addonapi.MediaNextBurst, addonapi.MediaNextEvery)
+			}
 			return nil, addonapi.Errorf(addonapi.CodeRateLimited, "media.play %d at once, then once every %v",
 				addonapi.MediaPlayBurst, addonapi.MediaPlayEvery)
 		}
@@ -403,6 +432,22 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, err
 		}
 		return s.Device.MediaStatus(g.ID), nil
+
+	case addonapi.OpMediaSeek:
+		var m addonapi.MediaSeek
+		if err := args(req, &m); err != nil {
+			return nil, err
+		}
+		if m.PositionMs < 0 || m.PositionMs > addonapi.MaxMediaStartMs {
+			return nil, bad("position_ms is between 0 and %d", addonapi.MaxMediaStartMs)
+		}
+		// Moving what already plays is no new sound: allowed in quiet hours, as a pause is. The place
+		// goes to the device as a play's start would (Device.Media), for the video or audio that plays.
+		if _, err := s.Device.Media(g.ID, req.Op, addonapi.MediaPlay{StartMs: m.PositionMs}); err != nil {
+			return nil, err
+		}
+		s.MediaChanged(g.ID)
+		return nil, nil
 
 	case addonapi.OpMediaPause, addonapi.OpMediaResume, addonapi.OpMediaStop:
 		if err := args(req, &addonapi.None{}); err != nil {
@@ -465,6 +510,11 @@ func (s *Server) handle(c *conn, req addonapi.Request) (any, error) {
 			return nil, err
 		}
 		return s.weatherGet()
+
+	case addonapi.OpDialAdvertise:
+		return s.dialAdvertise(c, req)
+	case addonapi.OpDialWithdraw:
+		return s.dialWithdraw(c, req)
 
 	case addonapi.OpCalendarGet:
 		if err := args(req, &addonapi.None{}); err != nil {

@@ -232,10 +232,12 @@ func TestMediaLimits(t *testing.T) {
 	r := newRig(t, everything)
 	r.freeze()
 	c := r.dial()
+	// Each played to its end before the next: a play over nothing of the add-on's.
 	for range addonapi.MediaPlayBurst {
 		if err := c.PlayMedia(ctx(t), "audio", "http://x/a.mp3", ""); err != nil {
 			t.Fatal(err)
 		}
+		r.d.mediaEnds()
 	}
 	if err := c.PlayMedia(ctx(t), "audio", "http://x/b.mp3", ""); code(err) != addonapi.CodeRateLimited {
 		t.Errorf("a fourth play at once: %v", err)
@@ -278,5 +280,36 @@ func TestEntityStatesTogether(t *testing.T) {
 	}
 	if limited != 6-addonapi.StatesPerSecond {
 		t.Errorf("%d of 6 entities limited", limited)
+	}
+}
+
+// A play that replaces the add-on's own media while it plays (its queue's next track) is held to its own
+// limit, not the play limit, and is allowed in quiet hours: it is no new sound over anything.
+func TestMediaNextLimits(t *testing.T) {
+	r := newRig(t, everything)
+	r.freeze()
+	c := r.dial()
+	if err := c.PlayMedia(ctx(t), "audio", "http://x/a.mp3", ""); err != nil { // buffering from here on
+		t.Fatal(err)
+	}
+	r.d.mu.Lock()
+	r.d.quiet = true
+	r.d.mu.Unlock()
+	for i := range addonapi.MediaNextBurst {
+		if err := c.PlayMedia(ctx(t), "audio", "http://x/next.mp3", ""); err != nil {
+			t.Fatalf("next %d: %v", i+1, err)
+		}
+	}
+	if err := c.PlayMedia(ctx(t), "audio", "http://x/next.mp3", ""); code(err) != addonapi.CodeRateLimited {
+		t.Errorf("one past the burst: %v", err)
+	}
+	r.advance(addonapi.MediaNextEvery)
+	if err := c.PlayMedia(ctx(t), "audio", "http://x/next.mp3", ""); err != nil {
+		t.Errorf("after %v: %v", addonapi.MediaNextEvery, err)
+	}
+	// Once it has stopped, a play is a new sound again: quiet hours hold it.
+	r.d.mediaEnds()
+	if err := c.PlayMedia(ctx(t), "audio", "http://x/b.mp3", ""); code(err) != addonapi.CodeBusy {
+		t.Errorf("a play over nothing in quiet hours: %v", err)
 	}
 }

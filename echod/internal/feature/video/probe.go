@@ -30,6 +30,10 @@ type Info struct {
 	// kind (ffmpeg's 0:v:N and 0:a:N); AudioIndex is -1 when there is no sound to play.
 	VideoIndex, AudioIndex int
 
+	// AudioInput is the input the sound is in: 0, the picture's, or 1 for a sound of its own
+	// (Decoding.AudioURL).
+	AudioInput int
+
 	// VideoCodec and AudioCodec are their codecs, for the log.
 	VideoCodec, AudioCodec string
 
@@ -274,6 +278,14 @@ func ParseProbe(out string) (Info, error) {
 		}
 	}
 	if best < 0 {
+		// No picture to show, but what sound there is still said: a sound of its own (Request.AudioURL)
+		// is probed alone, and the error is what such a probe expects.
+		for _, a := range auds {
+			if audioCodecs[a.codec] {
+				info.AudioIndex, info.AudioCodec = a.idx, a.codec
+				break
+			}
+		}
 		for _, v := range vids {
 			if v.tooFast {
 				return info, fmt.Errorf("its video is %s at %dx%d and %s frames a second, more than this device decodes in time (%s)",

@@ -26,6 +26,7 @@ type device struct {
 	// gives its own.
 	play   players
 	listen sync.Once // the players' hooks, listened to from an add-on's first media.play
+	skips  sync.Once // the device's next and previous, taken from an add-on's first media.play with skip
 
 	mu    sync.Mutex
 	seq   uint64             // media ids, which media.state carries

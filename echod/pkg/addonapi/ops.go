@@ -1,6 +1,10 @@
 package addonapi
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"time"
+)
 
 // Each op's arguments and result, and each event's data. A field left out of a request is its zero
 // value; every field an op does not name is refused (Unmarshal).
@@ -43,6 +47,11 @@ const (
 	// MediaPlayEvery.
 	MediaPlayBurst = 3
 	MediaPlayEvery = 30 * time.Second
+	// MediaNextBurst and MediaNextEvery bound a media.play that replaces the add-on's own media while
+	// it still plays or is paused (its queue's next track): no new sound over anything, so it is not
+	// held to MediaPlayBurst nor to quiet hours, only to these.
+	MediaNextBurst = 10
+	MediaNextEvery = 2 * time.Second
 	// MaxURL, MaxTitle and MaxMediaStartMs bound a media.play.
 	MaxURL          = 2048
 	MaxTitle        = 100
@@ -171,12 +180,75 @@ const (
 )
 
 // MediaPlay is media.play: a video full screen, or audio on the speaker, from an http(s) address.
-// StartMs, for a video with a length, begins playback that many milliseconds in (0..MaxMediaStartMs).
+// StartMs, for a video with a length or audio, begins playback that many milliseconds in
+// (0..MaxMediaStartMs). AudioURL, for a video only, is where its sound is when URL has the picture
+// alone: held to what URL is, and played from the same place. Artist, for audio only, is said under
+// the title where the device shows what plays (at most MaxTitle characters). Skip, for audio only, says
+// the add-on has a queue of its own: the device's next and previous (the screen's, by voice, from Home
+// Assistant) go to it as a media.skip event while the audio plays, rather than to the device's stations.
 type MediaPlay struct {
-	URL     string `json:"url"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title,omitempty"`
-	StartMs int64  `json:"start_ms,omitempty"`
+	URL      string `json:"url"`
+	Kind     string `json:"kind"`
+	Title    string `json:"title,omitempty"`
+	StartMs  int64  `json:"start_ms,omitempty"`
+	AudioURL string `json:"audio_url,omitempty"`
+	Artist   string `json:"artist,omitempty"`
+	Skip     bool   `json:"skip,omitempty"`
+	// Stream, for a video, is what it is as its site's playlist says: it then starts without the
+	// device asking the address first, about a second sooner. Checked as what asking would find is.
+	Stream *MediaStream `json:"stream,omitempty"`
+}
+
+// MediaStream is a video's picture and sound as a playlist says them (HLS's CODECS, RESOLUTION and
+// FRAME-RATE), in ffmpeg's names: Codec "h264", Profile "Main", AudioCodec "aac" (empty for none, in
+// url or audio_url). DurationMs is 0 for a live stream.
+type MediaStream struct {
+	Codec      string  `json:"codec"`
+	Profile    string  `json:"profile,omitempty"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	FPS        float64 `json:"fps"`
+	DurationMs int64   `json:"duration_ms,omitempty"`
+	AudioCodec string  `json:"audio_codec,omitempty"`
+}
+
+// ValidMediaStream checks a MediaStream's form; what it says is checked by the device as a probe is.
+func ValidMediaStream(m MediaStream) error {
+	name := func(s string, most int) bool {
+		if len(s) > most {
+			return false
+		}
+		for _, r := range s {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == ' ' || r == '.') {
+				return false
+			}
+		}
+		return true
+	}
+	switch {
+	case m.Codec == "" || !name(m.Codec, 16) || !name(m.Profile, 32) || !name(m.AudioCodec, 16):
+		return errors.New("a stream's codecs are names of at most 16 letters, its profile of at most 32")
+	case m.Width < 1 || m.Width > 8192 || m.Height < 1 || m.Height > 8192:
+		return errors.New("a stream's width and height are 1 to 8192")
+	case !(m.FPS > 0 && m.FPS <= 240):
+		return errors.New("a stream's fps is more than 0, at most 240")
+	case m.DurationMs < 0 || m.DurationMs > MaxMediaStartMs:
+		return fmt.Errorf("a stream's duration_ms is 0 to %d", MaxMediaStartMs)
+	}
+	return nil
+}
+
+// MediaSkip is the media.skip event: next or previous (TransportNext, TransportPrevious) pressed for the
+// add-on's audio Media, started with skip.
+type MediaSkip struct {
+	Media   string `json:"media"`
+	Command string `json:"command"`
+}
+
+// MediaSeek is media.seek: the add-on's video moved to PositionMs (0..MaxMediaStartMs), where a video
+// with a length can be moved through, or its audio played again from there.
+type MediaSeek struct {
+	PositionMs int64 `json:"position_ms"`
 }
 
 // MediaStarted is media.play's answer: the id the media.state events of what it started carry.

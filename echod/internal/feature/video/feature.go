@@ -5,6 +5,7 @@ package video
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -262,6 +263,16 @@ func (f *Feature) Play(req Request) (uint64, error) {
 		return 0, errors.New("the device does not fetch from itself")
 	}
 	req.URL = u.String()
+	if req.AudioURL != "" {
+		au, err := CheckURL(req.AudioURL)
+		if err != nil {
+			return 0, fmt.Errorf("the sound's address: %w", err)
+		}
+		if ownHost(au.Hostname()) {
+			return 0, errors.New("the device does not fetch from itself")
+		}
+		req.AudioURL = au.String()
+	}
 	f.mu.Lock()
 	if f.panelW == 0 {
 		f.mu.Unlock()

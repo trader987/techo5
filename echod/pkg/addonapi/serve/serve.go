@@ -84,6 +84,9 @@ type Grant struct {
 	HACall []string
 	// Libraries are the folders the add-on's addon.json asks for with library.read.
 	Libraries []addonapi.LibraryUse
+	// TCPPorts are the TCP ports it declared and the owner agreed to, open on Wi-Fi while it runs: the
+	// ones it may say its DIAL description is on (dial.advertise).
+	TCPPorts []int
 	// Levels are the API levels its listing requires (device1 and the rest). Some events go only to an
 	// add-on listed as using them: the turn and near_miss events need device1 beside voice.events.
 	Levels []string
@@ -129,7 +132,8 @@ type Device interface {
 	// SetEntity sets one of the add-on's entities, checked against its declaration.
 	SetEntity(id string, e addonapi.Entity, state any) error
 	// Media plays (op media.play, with p), pauses, resumes or stops the add-on's video or audio, and
-	// only its own. A play answers the id its media.state events carry.
+	// only its own, or moves its video (media.seek, to p.StartMs). A play answers the id its
+	// media.state events carry.
 	Media(id, op string, p addonapi.MediaPlay) (string, error)
 	// MediaStatus is what the add-on's latest media is doing: State idle when it started none. It is
 	// about the add-on's own media only, never what else plays. The device tells the server when it may
@@ -266,6 +270,7 @@ type addon struct {
 	shown                     map[string]string        // each entity's last state, as JSON, so one set again is not sent on
 	timerOp                   bucket                   // timer.start and timer.cancel together
 	plays                     bucket                   // media.play
+	nexts                     bucket                   // media.play replacing the add-on's own playing media
 	radioPlays                bucket                   // radio.play
 	cameraOpens, cameraStills bucket                   // camera.open and camera.still
 	toneSets                  bucket                   // tone.set
@@ -495,6 +500,7 @@ func (s *Server) newAddon(g Grant) *addon {
 		states:       bucket{rate: addonapi.StatesPerSecond, burst: addonapi.StatesPerSecond},
 		timerOp:      bucket{rate: 1 / addonapi.TimerOpEvery.Seconds(), burst: addonapi.TimerOpBurst},
 		plays:        bucket{rate: 1 / addonapi.MediaPlayEvery.Seconds(), burst: addonapi.MediaPlayBurst},
+		nexts:        bucket{rate: 1 / addonapi.MediaNextEvery.Seconds(), burst: addonapi.MediaNextBurst},
 		radioPlays:   bucket{rate: 1 / addonapi.RadioPlayEvery.Seconds(), burst: addonapi.RadioPlayBurst},
 		cameraOpens:  bucket{rate: 1 / addonapi.CameraOpenEvery.Seconds(), burst: addonapi.CameraOpenBurst},
 		cameraStills: bucket{rate: 1 / addonapi.CameraStillEvery.Seconds(), burst: 1},
@@ -576,6 +582,7 @@ func (s *Server) closeAddon(a *addon) {
 	s.radioClose()
 	s.wakeDrop(a, true)
 	s.micClose(a)
+	s.dialClose(a)
 	if a.dir != "" { // a stream-served add-on (ServePipe) has no folder of its own
 		s.mu.Lock()
 		// A newer socket start of the same id owns this very folder now — its sockets are in it,

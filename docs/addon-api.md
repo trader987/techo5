@@ -101,11 +101,12 @@ Each is one line on the consent screen, word for word:
 | `volume.set` | Changes the volume of this device and mutes or unmutes its speaker. | `volume.set` (requires `volume1`) |
 | `weather.read` | Reads this device's weather and forecast: now, today's high and low, and the next few hours. | `weather.get`; the `weather` event (requires `weather1`) |
 | `calendar.read` | Reads the calendars this device shows: the titles and times of events now and in the next two weeks. | `calendar.get`; the `calendar` event (requires `calendar1`) |
+| `dial` | Lets phones on your network find it as a screen to cast to (DIAL), on its own ports. | `dial.advertise`, `dial.withdraw` (requires `dial1`) |
 | `timers` | Sets timers that ring on this device (silent in quiet hours). | `timer.start`, `timer.cancel`, `timer.list` |
 | `keepawake` | Keeps the screen on while you use it. | `awake.hold`, `awake.renew`, `awake.release` |
 | `settings` | Has settings of its own on this page. | `settings.get`, `settings.reply` |
 | `entities` | Adds entities to Home Assistant: *sensor.step*. | `entity.set` |
-| `media` | Plays video and audio from the network on this device. | `media.play`, `media.pause`, `media.resume`, `media.stop`, `media.status` |
+| `media` | Plays video and audio from the network on this device. | `media.play`, `media.pause`, `media.resume`, `media.stop`, `media.seek`, `media.status` |
 | `radio.control` | Sees this device's radio stations and plays them on its radio. | `radio.list`, `radio.play`, `radio.stop`, `radio.status`; the `radio.state` event (requires `radio1`; the Shows and the Spot; refused on the Dots) |
 | `audio.play` | Plays its own audio on this device's speaker, whenever it runs, and is told when the device needs the speaker (a call, a voice request, an alarm). | `audio.state` events; `audio.sock`, beside the socket in `TECHO5_ADDON_API`, takes what `panel`'s does (S16_LE, 48000 Hz, stereo) for as long as the add-on runs, on every device, the Dots too. The PCM is not checked: anything but S16_LE, 48000 Hz, stereo plays as noise at the user's volume. Connect to play, close when quiet; after 3 s with nothing sent the speaker is given back to what was playing, and the next audio takes it again, with the connection left open. While `audio.state` says the stream is held, it keeps its place however long it is quiet. Quiet hours do not silence it: as for music, the night volume (none unless one is set) turns the device down once as they start and holds what a phone's or a room's volume slider may raise it to afterwards; the device's own buttons still go higher. Not with `panel` (requires `audio1`). |
 | `nowplaying` | Shows what it plays on this device and gets the play, pause and skip buttons pressed for it. | `nowplaying.set`, `transport.reply`; the `transport` event (requires `nowplaying1`; only beside `audio.play`) |
@@ -453,16 +454,36 @@ characters with no control character. A button has no state. At most 5
 a second for each entity, and 5 a second for all of them together; setting the state an entity has
 already costs nothing and is not sent on. States are not saved: set them again after `hello`.
 
-### media.play, media.pause, media.resume, media.stop
+### media.play, media.pause, media.resume, media.stop, media.seek
 
 `media.play` `{"url": "https://…", "kind": "video", "title": "Step 3", "start_ms": 754000}` plays a
 video full screen (not on a Dot: `unavailable`), or with `"kind": "audio"` audio on the speaker, from
 an http or https address of at most 2048 characters, never from the device itself, loopback or link-local, whatever the name
-resolves to. Its `title` is at most 100 characters, without control characters. Optional `"start_ms"` (`0` to `86400000`, `"video"` only) begins a seekable video that
-many milliseconds in; a live stream with no length starts where it is. At most 3 at once, then one
-every 30 seconds. It answers `{"media": "7"}`, the id the `media.state` events of what it started
+resolves to. Its `title` is at most 100 characters, without control characters. Optional `"start_ms"` (`0` to `86400000`) begins a seekable video, or audio, that
+many milliseconds in; a live stream with no length starts where it is. Optional `"audio_url"` (`"video"`
+only), held to what `url` is, is where the sound is when `url` has the picture alone, as a site that
+keeps them apart serves them: both are played together, from the same place. Optional `"artist"`
+(`"audio"` only, at most 100 characters) is shown under the title where the device shows what plays.
+Optional `"skip": true` (`"audio"` only) says the add-on has a queue of its own: while that audio plays,
+the device's next and previous (the screen's, by voice, from Home Assistant) are offered and come to
+the add-on as a `media.skip` event, `{"media": "7", "command": "next"}` (or `"previous"`), instead of
+stepping through the device's stations; playing what comes next is the add-on's own `media.play`.
+Optional `"stream"` (`"video"` only), what the video is as its site's HLS playlist says,
+`{"codec": "h264", "profile": "Main", "width": 1280, "height": 720, "fps": 30, "duration_ms": 201000,
+"audio_codec": "aac"}` in ffmpeg's names (`audio_codec` is the sound's, in `url` or `audio_url`, left out
+for none; `duration_ms` left out for a live stream), starts it without the device asking the address what
+it is first, about a second sooner. It is checked as what asking would have found is (a codec the device
+does not decode is refused as it would be), and one that does not hold up is asked after all.
+Audio the speaker does not decode itself (it does MP3, Ogg, FLAC and WAV), such as AAC in MP4 or HLS,
+and audio started part way in, play through the device's video decoder, on a device that has one. At most 3 at once, then one
+every 30 seconds; one that replaces the add-on's own media while it still plays or is paused (its
+queue's next track) is no new sound over anything, and is held instead to 10 at once, then one every 2
+seconds, and allowed in quiet hours. It answers `{"media": "7"}`, the id the `media.state` events of what it started
 carry. `media.pause`, `media.resume` and `media.stop` act on what the add-on started, while it is
-still what plays, and on nothing else (`bad_request`). `media.play` and `media.resume` are `busy` in
+still what plays, and on nothing else (`bad_request`). `media.seek` `{"position_ms": 300000}` moves the
+add-on's video there (`0` to `86400000`), the way its seek bar on the screen does, or plays its audio
+again from there, keeping its id; a live stream is `bad_request`. Seeking is not a `media.play`, and is not counted with them.
+`media.play` and `media.resume` are `busy` in
 quiet hours, unless called once within 5 seconds of a tap on the add-on's tile, card or page on this
 device's own screen.
 
@@ -2997,6 +3018,31 @@ The `calendar` event goes to every add-on granted `calendar.read` when the devic
 most once a minute (a change inside that minute is held, and the latest one sent when it has passed),
 and never the same calendar twice in a row. The device reads its calendars again about every 15 minutes.
 Don't count on an event being sent the moment something ends: drop it yourself once its `end` passes. In Go: `Client.CalendarGet`.
+
+## Being found to cast to (`dial1`)
+
+Phones find a screen to cast to over DIAL: an app searches the network over SSDP for
+`urn:dial-multiscreen-org:service:dial:1`, and a screen answers with the address of its description,
+which names it and lists the apps it runs (YouTube's app looks for screens this way). Only the daemon
+may listen on SSDP's port (UDP 1900, which DLNA uses), so with `dial` it answers those searches for the
+add-on. The description and the app's DIAL endpoints are the add-on's own, served over HTTP on a TCP
+port it declared in `ports`. A version that uses `dial` requires `dial1` beside `api1`. Shows only:
+the device answers on Wi-Fi, IPv4.
+
+```json
+{"id": "caster", "api": 1, "capabilities": ["dial"], "ports": [{"proto": "tcp", "port": 8009, "why": "DIAL description and apps"}], "...": "the rest as for any add-on"}
+{"version": "0.1.0", "requires": ["api1", "dial1"], "api": 1, "capabilities": ["dial"], "...": "..."}
+```
+
+`dial.advertise` takes `{"port": 8009, "path": "/ssdp/device-desc.xml", "uuid": "…"}`: `port` one of
+its declared TCP ports, `path` the description's path (starting with `/`, printable ASCII, at most 200
+characters), `uuid` (optional, letters, digits and dashes) the name its answers carry (`USN:
+uuid:<uuid>::urn:dial-multiscreen-org:service:dial:1`); left out, the device makes one from itself and
+the add-on's id, the same every time. From then on every DIAL search (and `ssdp:all`) from the home
+network is answered with `LOCATION: http://<the device's address>:<port><path>`. A second
+`dial.advertise` replaces the first. `dial.withdraw` takes `{}` and stops it, and so does the add-on
+stopping. The device does not send NOTIFY announcements for it: phones search when the cast button is
+pressed. In Go: `Client.AdvertiseDial`, `Client.WithdrawDial`.
 
 ## Sounds you upload (`upload1`)
 

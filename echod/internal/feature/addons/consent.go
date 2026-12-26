@@ -58,6 +58,7 @@ var CapabilityLines = map[string]string{
 	addonapi.CapAlarmsRead:       "web_addon_cap_alarms_read",
 	addonapi.CapWeatherRead:      "web_addon_cap_weather_read",
 	addonapi.CapCalendarRead:     "web_addon_cap_calendar_read",
+	addonapi.CapDial:             "web_addon_cap_dial",
 	addonapi.CapSoundUpload:      "web_addon_cap_sound_upload",
 }
 
@@ -69,6 +70,7 @@ var CapabilityLines = map[string]string{
 // home through Home Assistant, or the AI service the assistant uses) or locks the device's screen, and the owner should not pass over it. The
 // list names the ordinary ones, so a new capability is bold until somebody decides that it is not.
 var ordinaryCapabilities = []string{
+	addonapi.CapDial, // what it serves is on the ports it declared, a line of their own
 	addonapi.CapCommands,
 	addonapi.CapEvents,
 	addonapi.CapSpeak,

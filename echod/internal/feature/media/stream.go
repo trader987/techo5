@@ -158,6 +158,9 @@ type track struct {
 
 	// guarded is a track a program on the device chose (PlayGuarded): fetched by guardedClient.
 	guarded bool
+	// start is where in it a guarded track begins (PlayGuardedAt): it is decoded from there by the
+	// sound decoder (sounddecoder.go), and how far it has been heard counts from there.
+	start time.Duration
 
 	// handOff is a track Play started, whose url goes to the stream's handOff if it cannot be decoded.
 	// PlayChecked's caller is waiting for the answer, and hands it on itself.
@@ -282,7 +285,12 @@ func (m *Stream) PlayTitled(url string, title *Title) { m.play(url, false, title
 // feature/addonhost): fetched with a dialer that refuses the device itself, loopback and link-local
 // whatever the name resolves to and wherever a redirect leads (guardedClient), and not logged by its
 // address, as the program may play as often as its limit lets it.
-func (m *Stream) PlayGuarded(url string, title *Title) { m.play(url, false, title, true) }
+func (m *Stream) PlayGuarded(url string, title *Title) { m.PlayGuardedAt(url, title, 0) }
+
+// PlayGuardedAt is PlayGuarded from from into the track, which the sound decoder plays it from.
+func (m *Stream) PlayGuardedAt(url string, title *Title, from time.Duration) {
+	m.playFrom(url, false, title, true, from)
+}
 
 // Title is what the loaded track was named, playing or paused; nil when it was not named or nothing is
 // loaded.
@@ -343,6 +351,10 @@ func (m *Stream) drop(t *track) {
 }
 
 func (m *Stream) play(url string, handOff bool, title *Title, guarded bool) *track {
+	return m.playFrom(url, handOff, title, guarded, 0)
+}
+
+func (m *Stream) playFrom(url string, handOff bool, title *Title, guarded bool, from time.Duration) *track {
 	if m == nil {
 		if !guarded {
 			slog.Warn("asked to play media with no speaker", "url", safeURL(url))
@@ -353,7 +365,7 @@ func (m *Stream) play(url string, handOff bool, title *Title, guarded bool) *tra
 	// A track explicitly titled (media_title, news update) or played for an add-on on the device is
 	// never live radio, so it neither takes a pending station claim nor gets fetched again when it ends.
 	live := title == nil && !guarded && liveURL(url)
-	t := &track{item: url, heard: make(chan struct{}), done: make(chan struct{}), handOff: handOff, title: title, guarded: guarded}
+	t := &track{item: url, heard: make(chan struct{}), done: make(chan struct{}), handOff: handOff, title: title, guarded: guarded, start: from}
 	t.live.Store(live)
 	t, ctx := m.start(t)
 	if guarded {
@@ -881,6 +893,17 @@ func (m *Stream) runFrom(ctx context.Context, t *track, url string, hops int) er
 	}
 	src, err := pcmSource(body, resp.Header.Get("Content-Type"))
 	watchdog.Stop()
+	if dec := decoderFor(t, err); dec != nil {
+		// Fetched first all the same, through the guard, for its answer and its type: the decoder then
+		// asks for it itself (from the point it starts at, and again should the connection drop).
+		resp.Body.Close()
+		rc, derr := dec(fetch, url, t.start)
+		if derr != nil {
+			return derr
+		}
+		defer rc.Close()
+		src, err = rc, nil
+	}
 	if err != nil {
 		if fetch.Err() != nil && ctx.Err() == nil {
 			return fmt.Errorf("nothing arrived for %s", waited)
@@ -1114,7 +1137,7 @@ func (m *Stream) Named(title *Title) (paused, heard bool, at time.Duration, ok b
 		heard = true
 	default:
 	}
-	return paused, heard, m.heardOf(t, kept), true
+	return paused, heard, t.start + m.heardOf(t, kept), true
 }
 
 // Requeue ducks what is already queued, which is up to a second of music the room would otherwise hear

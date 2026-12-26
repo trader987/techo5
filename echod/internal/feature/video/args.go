@@ -180,9 +180,12 @@ const protocols = "http,https,tcp,tls,hls,crypto"
 
 // Decoding is how the decoder is run: what to fetch and from where, and how.
 type Decoding struct {
-	URL    string
-	Info   Info
-	Screen Screen
+	URL string
+	// AudioURL is the sound's own address, the second input, when the picture's has none worth
+	// playing (Request.AudioURL); "" when the sound is in URL.
+	AudioURL string
+	Info     Info
+	Screen   Screen
 
 	// CAFile is where the certificate authorities are, empty for OpenSSL's own default; Insecure
 	// stops certificates being checked (the device's own Insecure TLS setting).
@@ -313,15 +316,38 @@ func DecodeArgs(d Decoding) []string {
 		a = append(a, "-ss", strconv.FormatFloat(d.Start.Seconds(), 'f', 3, 64))
 	}
 	a = append(a, "-i", d.URL)
+	a = append(a, soundInput(d)...)
 	a = append(a, "-map", "0:v:"+strconv.Itoa(d.Info.VideoIndex), "-an", "-sn", "-dn",
 		"-vf", Filter(d.Info, d.Screen, d.Aspect), "-fps_mode", "cfr", "-r", FrameRate(d.Info.FPS).String(),
 		"-f", "rawvideo", "-pix_fmt", pixOr(d.Screen.PixFmt), "pipe:3")
 	if d.Info.AudioIndex >= 0 {
-		a = append(a, "-map", "0:a:"+strconv.Itoa(d.Info.AudioIndex), "-vn", "-sn", "-dn",
+		a = append(a, "-map", soundMap(d), "-vn", "-sn", "-dn",
 			"-af", soundFilter, "-ac", strconv.Itoa(soundChannels), "-ar", strconv.Itoa(soundRate),
 			"-f", "s16le", "pipe:1")
 	}
 	return a
+}
+
+// soundInput is the sound's own address as the second input, with the input options the first has
+// (the network's, and the same place to start from), or nothing when the sound is in the first.
+func soundInput(d Decoding) []string {
+	if d.AudioURL == "" {
+		return nil
+	}
+	a := netArgs(d.AudioURL, d.CAFile, d.Insecure, d.Proxy)
+	if d.Start > 0 {
+		a = append(a, "-ss", strconv.FormatFloat(d.Start.Seconds(), 'f', 3, 64))
+	}
+	return append(a, "-i", d.AudioURL)
+}
+
+// soundMap is the sound's stream for -map: in the input it is in (Info.AudioInput).
+func soundMap(d Decoding) string {
+	in := 0
+	if d.AudioURL != "" {
+		in = d.Info.AudioInput
+	}
+	return strconv.Itoa(in) + ":a:" + strconv.Itoa(d.Info.AudioIndex)
 }
 
 // DemuxArgs is DecodeArgs for the hardware decoder: the picture is not decoded but copied, as Annex-B
@@ -345,10 +371,11 @@ func DemuxArgs(d Decoding) []string {
 		sound = seekSound(d.Start)
 	}
 	a = append(a, "-i", d.URL)
+	a = append(a, soundInput(d)...)
 	a = append(a, "-map", "0:v:"+strconv.Itoa(d.Info.VideoIndex), "-an", "-sn", "-dn",
 		"-c:v", "copy", "-bsf:v", annexBFilter(d.Info.VideoCodec), "-f", "matroska", "pipe:3")
 	if d.Info.AudioIndex >= 0 {
-		a = append(a, "-map", "0:a:"+strconv.Itoa(d.Info.AudioIndex), "-vn", "-sn", "-dn",
+		a = append(a, "-map", soundMap(d), "-vn", "-sn", "-dn",
 			"-af", sound, "-ac", strconv.Itoa(soundChannels), "-ar", strconv.Itoa(soundRate),
 			"-f", "s16le", "pipe:1")
 	}

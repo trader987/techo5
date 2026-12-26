@@ -54,6 +54,13 @@ func (s *Server) MediaEnded(id string, st addonapi.MediaState) {
 	}
 }
 
+// MediaSkip tells the add-on id that next or previous was pressed for its audio media (MediaPlay.Skip).
+func (s *Server) MediaSkip(id, media, command string) {
+	if s.addon(id) != nil {
+		s.Emit(id, addonapi.EventMediaSkip, addonapi.MediaSkip{Media: media, Command: command})
+	}
+}
+
 func (s *Server) addon(id string) *addon {
 	s.mu.Lock()
 	defer s.mu.Unlock()

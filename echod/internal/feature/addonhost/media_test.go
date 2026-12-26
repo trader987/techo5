@@ -2,6 +2,8 @@ package addonhost
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,13 +20,22 @@ type fakePlayers struct {
 	seq    uint64
 	vid    video.State
 	audio  *media.Title
+	url    string        // the loaded track's address
+	from   time.Duration // and where in it it was started
 	paused bool
 	heard  bool
 	at     time.Duration
 
 	vidReq         video.Request
+	skipper        media.NamedSkipper
 	ended          func(media.NamedEnd)
 	audioCh, vidCh func()
+}
+
+func (f *fakePlayers) takeSkips(n media.NamedSkipper) {
+	f.mu.Lock()
+	f.skipper = n
+	f.mu.Unlock()
 }
 
 func (f *fakePlayers) listen(ended func(media.NamedEnd), audio, vid func()) {
@@ -67,6 +78,10 @@ func (f *fakePlayers) setVideo(phase video.Phase, pos, dur time.Duration) {
 
 func (f *fakePlayers) pauseVideo()  { f.setVideo(video.Paused, f.videoNow().Pos, f.videoNow().Dur) }
 func (f *fakePlayers) resumeVideo() { f.setVideo(video.Playing, f.videoNow().Pos, f.videoNow().Dur) }
+func (f *fakePlayers) seekVideo(_ uint64, to time.Duration) error {
+	f.setVideo(f.videoNow().Phase, to, f.videoNow().Dur)
+	return nil
+}
 
 // stopVideo is video.StopID, and video.Stop (the Stop button) for the video up.
 func (f *fakePlayers) stopVideo(id uint64) {
@@ -86,10 +101,10 @@ func (f *fakePlayers) videoEnds() {
 	f.fire(false)
 }
 
-func (f *fakePlayers) playAudio(_ string, t *media.Title) {
+func (f *fakePlayers) playAudio(url string, t *media.Title, from time.Duration) {
 	f.mu.Lock()
 	prev := f.audio
-	f.audio, f.paused, f.heard, f.at = t, false, false, 0
+	f.audio, f.url, f.from, f.paused, f.heard, f.at = t, url, from, false, false, from
 	ended := f.ended
 	f.mu.Unlock()
 	if prev != nil && ended != nil {
@@ -208,7 +223,7 @@ func TestAddonAudioState(t *testing.T) {
 
 	// Home Assistant plays something of its own: the add-on's is replaced.
 	other := &media.Title{Title: "the news"}
-	fp.playAudio("http://192.0.2.2/news.mp3", other)
+	fp.playAudio("http://192.0.2.2/news.mp3", other, 0)
 	if st := want(t, states, m, addonapi.MediaStopped, addonapi.MediaReplaced); st.PositionMs == nil || *st.PositionMs != 5000 {
 		t.Errorf("its end says no position: %+v", st)
 	}
@@ -320,5 +335,165 @@ func TestAddonVideoStartMs(t *testing.T) {
 	fp.mu.Unlock()
 	if gotStart != 754*time.Second {
 		t.Errorf("video Start = %v, want 754s", gotStart)
+	}
+}
+
+// media.seek moves the add-on's own video while it plays, and nothing once it is not the add-on's.
+func TestAddonVideoSeek(t *testing.T) {
+	fp, c, states := mediaRig(t)
+	if err := c.SeekMedia(mctx(t), time.Minute); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("seek with nothing started: %v", err)
+	}
+	m, err := c.StartMedia(mctx(t), addonapi.MediaVideo, "http://192.0.2.1/film.mp4", "Film")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, states, m, addonapi.MediaBuffering, "")
+	fp.setVideo(video.Playing, time.Minute, time.Hour)
+	want(t, states, m, addonapi.MediaPlaying, "")
+	if err := c.SeekMedia(mctx(t), 25*time.Minute); err != nil {
+		t.Fatalf("SeekMedia: %v", err)
+	}
+	if pos := fp.videoNow().Pos; pos != 25*time.Minute {
+		t.Errorf("moved to %v", pos)
+	}
+	if _, err := fp.playVideo(video.Request{URL: "http://192.0.2.9/other.mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SeekMedia(mctx(t), time.Minute); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("seek of somebody else's video: %v", err)
+	}
+}
+
+// A video's own sound address goes to the player with it.
+func TestAddonVideoAudioURL(t *testing.T) {
+	fp, c, _ := mediaRig(t)
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo,
+		AudioURL: "http://192.0.2.2/a.m3u8"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fp.mu.Lock()
+	got := fp.vidReq.AudioURL
+	fp.mu.Unlock()
+	if got != "http://192.0.2.2/a.m3u8" {
+		t.Errorf("AudioURL %q", got)
+	}
+}
+
+// Audio started part way in, with its artist, and moved through with media.seek: played again from
+// there as the same media, whose state goes on (no end of the track it replaced is said), and nothing
+// once it is not the add-on's.
+func TestAddonAudioStartAndSeek(t *testing.T) {
+	fp, c, states := mediaRig(t)
+	var started addonapi.MediaStarted
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/song.m4a", Kind: addonapi.MediaAudio,
+		Title: "Song", Artist: "Band", StartMs: 30000}, &started); err != nil {
+		t.Fatal(err)
+	}
+	m := started.Media
+	want(t, states, m, addonapi.MediaBuffering, "")
+	fp.mu.Lock()
+	title, url, from := fp.audio, fp.url, fp.from
+	fp.mu.Unlock()
+	if title == nil || title.Title != "Song" || title.Subtitle != "Band" || url != "http://192.0.2.1/song.m4a" || from != 30*time.Second {
+		t.Fatalf("played %+v %q from %v", title, url, from)
+	}
+	fp.setAudio(false, true, 31*time.Second)
+	want(t, states, m, addonapi.MediaPlaying, "")
+
+	if err := c.SeekMedia(mctx(t), 2*time.Minute); err != nil {
+		t.Fatalf("SeekMedia: %v", err)
+	}
+	fp.mu.Lock()
+	moved, url, from := fp.audio, fp.url, fp.from
+	fp.mu.Unlock()
+	if moved == title || moved.Title != "Song" || moved.Subtitle != "Band" || url != "http://192.0.2.1/song.m4a" || from != 2*time.Minute {
+		t.Fatalf("seek played %+v %q from %v", moved, url, from)
+	}
+	if st := want(t, states, m, addonapi.MediaBuffering, ""); st.PositionMs == nil || *st.PositionMs != 120000 {
+		t.Errorf("after the seek %+v", st)
+	}
+	fp.setAudio(false, true, 2*time.Minute+time.Second)
+	want(t, states, m, addonapi.MediaPlaying, "")
+
+	fp.playAudio("http://192.0.2.2/news.mp3", &media.Title{Title: "the news"}, 0)
+	want(t, states, m, addonapi.MediaStopped, addonapi.MediaReplaced)
+	if err := c.SeekMedia(mctx(t), time.Minute); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("seek of somebody else's track: %v", err)
+	}
+}
+
+// An artist is for audio, and held to a title's length.
+func TestAddonArtistRefused(t *testing.T) {
+	_, c, _ := mediaRig(t)
+	for _, p := range []addonapi.MediaPlay{
+		{URL: "http://192.0.2.1/film.mp4", Kind: addonapi.MediaVideo, Artist: "Band"},
+		{URL: "http://192.0.2.1/song.mp3", Kind: addonapi.MediaAudio, Artist: strings.Repeat("x", addonapi.MaxTitle+1)},
+	} {
+		if err := c.Call(mctx(t), addonapi.OpMediaPlay, p, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+			t.Errorf("%+v: %v", p, err)
+		}
+	}
+}
+
+// Audio started with skip takes the device's next and previous while it is the add-on's: they come to the
+// add-on as media.skip, and nothing of it once something else plays.
+func TestAddonAudioSkip(t *testing.T) {
+	fp, c, states := mediaRig(t)
+	var started addonapi.MediaStarted
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/song.m4a", Kind: addonapi.MediaAudio,
+		Title: "Song", Skip: true}, &started); err != nil {
+		t.Fatal(err)
+	}
+	want(t, states, started.Media, addonapi.MediaBuffering, "")
+	fp.mu.Lock()
+	n, title := fp.skipper, fp.audio
+	fp.mu.Unlock()
+	if n == nil || !n.Reaches(title) {
+		t.Fatalf("skips not taken: %v", n)
+	}
+	n.Skip(title, media.TransportPrevious)
+	select {
+	case ev := <-c.Events():
+		var sk addonapi.MediaSkip
+		if ev.Event != addonapi.EventMediaSkip || json.Unmarshal(ev.Data, &sk) != nil || sk.Media != started.Media || sk.Command != addonapi.TransportPrevious {
+			t.Errorf("event %s %s", ev.Event, ev.Data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no media.skip")
+	}
+	other := &media.Title{Title: "the news"}
+	fp.playAudio("http://192.0.2.2/news.mp3", other, 0)
+	want(t, states, started.Media, addonapi.MediaStopped, addonapi.MediaReplaced)
+	if n.Reaches(title) || n.Reaches(other) {
+		t.Error("skips reach what is no longer the add-on's")
+	}
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/film.mp4", Kind: addonapi.MediaVideo, Skip: true}, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+		t.Errorf("skip for a video: %v", err)
+	}
+}
+
+// A video's playlist's word goes to the video player with it; a malformed one, or one for audio, is refused.
+func TestAddonVideoStream(t *testing.T) {
+	fp, c, _ := mediaRig(t)
+	st := &addonapi.MediaStream{Codec: "h264", Profile: "Main", Width: 1280, Height: 720, FPS: 30, DurationMs: 201000, AudioCodec: "aac"}
+	if err := c.Call(mctx(t), addonapi.OpMediaPlay, addonapi.MediaPlay{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo,
+		AudioURL: "http://192.0.2.1/a.m3u8", Stream: st}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fp.mu.Lock()
+	k := fp.vidReq.Known
+	fp.mu.Unlock()
+	if k == nil || *k != (video.Known{Codec: "h264", Profile: "Main", Width: 1280, Height: 720, FPS: 30, Duration: 201 * time.Second, AudioCodec: "aac"}) {
+		t.Errorf("known %+v", k)
+	}
+	for _, p := range []addonapi.MediaPlay{
+		{URL: "http://192.0.2.1/a.m4a", Kind: addonapi.MediaAudio, Stream: st},
+		{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo, Stream: &addonapi.MediaStream{Codec: "h264), x (", Width: 1, Height: 1, FPS: 1}},
+		{URL: "http://192.0.2.1/v.m3u8", Kind: addonapi.MediaVideo, Stream: &addonapi.MediaStream{Codec: "h264", Width: 1280, Height: 720}},
+	} {
+		if err := c.Call(mctx(t), addonapi.OpMediaPlay, p, nil); addonapi.CodeOf(err) != addonapi.CodeBadRequest {
+			t.Errorf("%+v: %v", p.Stream, err)
+		}
 	}
 }

@@ -594,6 +594,11 @@ func (c *Client) StopMedia(ctx context.Context) error {
 	return c.Call(ctx, OpMediaStop, None{}, nil)
 }
 
+// SeekMedia moves the add-on's video to at, while it is what plays.
+func (c *Client) SeekMedia(ctx context.Context, at time.Duration) error {
+	return c.Call(ctx, OpMediaSeek, MediaSeek{PositionMs: at.Milliseconds()}, nil)
+}
+
 // Decode reads an event's data into v (a CommandEvent for a command, say).
 func (e Event) Decode(v any) error { return json.Unmarshal(e.Data, v) }
 
