@@ -137,16 +137,20 @@ func (r *renderer) musicStrip(s scene) {
 		r.text(r.title, note, art.Min.X+(art.Dx()-r.width(r.title, note))/2, art.Max.Y-r.s(16), amber)
 	}
 
-	// Two lines: the song, then who and from where. Paused says so in place of the source.
+	// Two lines: who plays and the song ("Artist – Song"), then from where. Paused says so in front
+	// of the source.
 	station := rd.Now
 	if station == "" {
 		station = rd.Chosen
 	}
-	headline, sub := rd.Title, rd.Artist
+	headline, sub := rd.Title, station
+	if rd.Artist != "" && rd.Title != "" {
+		headline = rd.Artist + " – " + rd.Title
+	} else if rd.Artist != "" {
+		headline = rd.Artist
+	}
 	if headline == "" {
 		headline, sub = station, ""
-	} else if station != "" {
-		sub = joinDot(sub, station)
 	}
 	if s.paused {
 		sub = joinDot(tr("drawer_paused"), sub)
@@ -154,9 +158,10 @@ func (r *renderer) musicStrip(s scene) {
 	back, play, next, closeX := r.stripButtons()
 	tx := art.Max.X + r.s(14)
 	room := back.Min.X - r.s(12) - tx
-	r.text(r.small, r.clipTo(r.small, headline, room), tx, b.Min.Y+r.s(42), cream)
+	r.marq.now, r.marq.still = s.now, s.showDrawer || s.appsPop || s.showSheet
+	r.marqueeText(r.small, headline, tx, b.Min.Y+r.s(42), room, cream)
 	if sub != "" {
-		r.text(r.tiny, r.clipTo(r.tiny, sub, room), tx, b.Min.Y+r.s(76), amber)
+		r.marqueeText(r.tiny, sub, tx, b.Min.Y+r.s(76), room, amber)
 	}
 
 	// The controls are the buttons the rest of the program draws, icons and all: the strip had a look of
