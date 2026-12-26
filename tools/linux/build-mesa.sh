@@ -1,11 +1,12 @@
 #!/bin/sh
 # build-mesa.sh — a lean Mesa for the GPU helper (tools/gpu) on the mainline kernels of the Show 8
-# 2nd gen and Show 5 2nd gen: panfrost (their Mali-G72 and Mali-T720) with EGL, GLES and GBM, and
-# nothing else. Alpine's own mesa-dri-gallium links LLVM for its software and AMD drivers, 170 MB
-# that panfrost never uses; this one is built without it. Panfrost compiles some of its own GPU
-# programs from OpenCL C when Mesa is built, with mesa_clc and a precompiler that need LLVM; so the
-# container builds those two tools first, with LLVM, and then the libraries with them and without
-# it. LLVM never leaves the container.
+# 2nd gen and Show 5 2nd gen: panfrost (their Mali-G72 and Mali-T720), and freedreno for the Adreno
+# 506 of the APQ8053 boards (msm8953-mainline: the ThinkSmart View's, the Lenovo Smart Display 8's),
+# with EGL, GLES and GBM, and nothing else. Alpine's own mesa-dri-gallium links LLVM for its
+# software and AMD drivers, 170 MB that panfrost never uses; this one is built without it. Panfrost
+# compiles some of its own GPU programs from OpenCL C when Mesa is built, with mesa_clc and a
+# precompiler that need LLVM; so the container builds those two tools first, with LLVM, and then the
+# libraries with them and without it. LLVM never leaves the container.
 #
 #   tools/linux/build-mesa.sh [arm|arm64] [--kbase] [--cross]
 #
@@ -99,7 +100,7 @@ docker run --rm --platform "$PLATFORM" -e VERSION="$VERSION" -e SHA512="$SHA512"
 	# (A cross build looks for its libraries under /sysroot, where it is not.)
 	mkdir -p /tmp/hidden && mv /usr/lib/pkgconfig/SPIRV-Tools*.pc /tmp/hidden/
 	meson setup build $CROSS_FILE --prefix=/usr --buildtype=release -Db_ndebug=true \
-		-Dgallium-drivers=panfrost -Dvulkan-drivers= -Dllvm=disabled -Dplatforms= \
+		-Dgallium-drivers=panfrost,freedreno -Dvulkan-drivers= -Dllvm=disabled -Dplatforms= \
 		-Degl=enabled -Dgles1=disabled -Dgles2=enabled -Dopengl=true -Dglx=disabled -Dgbm=enabled \
 		-Dmesa-clc=system -Dprecomp-compiler=system \
 		-Dvalgrind=disabled -Dlibunwind=disabled -Dzstd=enabled \
