@@ -48,7 +48,7 @@ type gpuState struct {
 // does not answer now, so a later retry can take the panel with it.
 func (d *Device) useGPU() {
 	// The helper does not turn a panel over (turnedOver): such a panel is drawn on the cores.
-	if !gpu.Installed() || turnedOver {
+	if !gpu.Installed() || (turnedOver && !rotated) {
 		return
 	}
 	w, h := d.canvas.Rect.Dx(), d.canvas.Rect.Dy()
@@ -57,6 +57,7 @@ func (d *Device) useGPU() {
 		slog.Warn("screen: no canvas for the GPU; drawing on the cores", "err", err)
 		return
 	}
+	disp.SetTurnedOver(turnedOver)
 	copy(canvas.Pix, d.canvas.Pix)
 	d.canvas = canvas
 	d.gpuPath.disp = disp
