@@ -9,23 +9,38 @@ import (
 	"time"
 )
 
-// asThinkSmart makes the ThinkSmart View's sensor this test's, and puts the packing back after it.
-func asThinkSmart(t *testing.T) {
-	useSensor(t, thinkSmartSensor)
-	m, r := mipiRaw, repackRaw
-	t.Cleanup(func() { mipiRaw, repackRaw = m, r })
+// asCAMSS makes a board's sensor and layout this test's, and puts the packing back after it.
+func asCAMSS(t *testing.T, s sensorSpec, c camssSpec) {
+	useSensor(t, s)
+	m, r, l, k := mipiRaw, repackRaw, camssLine, camssSkip
+	t.Cleanup(func() { mipiRaw, repackRaw, camssLine, camssSkip = m, r, l, k })
+	camssLine, camssSkip = c.line, c.skip
 }
 
+func asThinkSmart(t *testing.T) { asCAMSS(t, thinkSmartSensor, thinkSmartCAMSS) }
+
 // Everything the cores make or measure of a frame is the same from the camera's own packing as from the frame
-// packed again first, as it was before.
+// packed again first, as it was before: the View's, with a column dropped, and the Smart Display 8's, with none.
 func TestMIPIFramesReadAsRepackedOnes(t *testing.T) {
-	asThinkSmart(t)
+	for _, b := range []struct {
+		name string
+		s    sensorSpec
+		c    camssSpec
+	}{{"ThinkSmart View", thinkSmartSensor, thinkSmartCAMSS}, {"Smart Display 8", amberSensor, amberCAMSS}} {
+		t.Run(b.name, func(t *testing.T) {
+			asCAMSS(t, b.s, b.c)
+			mipiFramesReadAsRepacked(t, int(b.c.h))
+		})
+	}
+}
+
+func mipiFramesReadAsRepacked(t *testing.T, lines int) {
 	rnd := rand.New(rand.NewPCG(1, 2))
-	raw := make([]byte, camssLine*camssH)
-	for y := range camssH {
+	raw := make([]byte, camssLine*lines)
+	for y := range lines {
 		for i := range camssLine {
 			// A picture with shape, for the levels: brighter to the right and down, and noise.
-			raw[y*camssLine+i] = uint8(20 + i*100/camssLine + y*60/camssH + rnd.IntN(40))
+			raw[y*camssLine+i] = uint8(20 + i*100/camssLine + y*60/lines + rnd.IntN(40))
 		}
 	}
 	type result struct {
@@ -69,7 +84,7 @@ func TestMIPIFrameIsRepackedOnDemand(t *testing.T) {
 	asThinkSmart(t)
 	n := 0
 	mipiRaw, repackRaw = true, func(raw []byte) []byte { n++; return repackMIPI(raw) }
-	f := &Frame{raw: make([]byte, camssLine*camssH), At: time.Now()}
+	f := &Frame{raw: make([]byte, camssLine*int(thinkSmartCAMSS.h)), At: time.Now()}
 	stats(f.raw)
 	meter(f.raw)
 	f.Luma(64, 48)
@@ -86,8 +101,10 @@ func TestMIPIFrameIsRepackedOnDemand(t *testing.T) {
 
 // What the cores spend on every measured frame, for the two packings.
 func BenchmarkStatsMIPI(b *testing.B) {
-	raw := make([]byte, camssLine*camssH)
-	w, h, m := sensorW, sensorH, mipiRaw
+	raw := make([]byte, thinkSmartCAMSS.line*int(thinkSmartCAMSS.h))
+	w, h, m, l, k := sensorW, sensorH, mipiRaw, camssLine, camssSkip
+	defer func() { camssLine, camssSkip = l, k }()
+	camssLine, camssSkip = thinkSmartCAMSS.line, thinkSmartCAMSS.skip
 	defer func() { sensorW, sensorH, mipiRaw = w, h, m }()
 	sensorW, sensorH, mipiRaw = thinkSmartSensor.w, thinkSmartSensor.h, true
 	for b.Loop() {
@@ -95,23 +112,15 @@ func BenchmarkStatsMIPI(b *testing.B) {
 	}
 }
 
-// The constants the unpacked frames are read by are the View's own layout, and only the View hands them out.
-func TestMIPILayoutIsTheViews(t *testing.T) {
-	if camssLine != thinkSmartCAMSS.line || camssSkip != thinkSmartCAMSS.skip || camssH != int(thinkSmartCAMSS.h) {
-		t.Errorf("line %d skip %d h %d, the View's spec is %+v", camssLine, camssSkip, camssH, thinkSmartCAMSS)
-	}
+// Both boards hand their frames out as they came, with no repacking on the way.
+func TestMIPIFramesHandedOutAsTheyCame(t *testing.T) {
 	m := mipiRaw
 	defer func() { mipiRaw = m }()
-	raw := make([]byte, amberCAMSS.line*int(amberCAMSS.h))
-	w, h := sensorW, sensorH
-	defer func() { sensorW, sensorH = w, h }()
-	sensorW, sensorH = amberSensor.w, amberSensor.h
-	mipiRaw = false
-	if out := camssRepacker(amberCAMSS)(raw); &out[0] == &raw[0] {
-		t.Error("the Smart Display 8's frame was handed out as it came")
-	}
 	mipiRaw = true
-	if out := camssRepacker(thinkSmartCAMSS)(raw); &out[0] != &raw[0] {
-		t.Error("the View's frame was packed again")
+	for _, c := range []camssSpec{thinkSmartCAMSS, amberCAMSS} {
+		raw := make([]byte, c.line*int(c.h))
+		if out := camssRepacker(c)(raw); &out[0] != &raw[0] {
+			t.Errorf("%s: the frame was packed again", c.what)
+		}
 	}
 }

@@ -17,12 +17,13 @@ package camera
 // less than the sensor's 1304.
 //
 // The frame arrives as MIPI packs 10-bit Bayer: four pixels' high bytes, then a byte of their low
-// two bits each, in lines padded to eight bytes. The ThinkSmart View's are handed out that way: the GPU
+// two bits each, in lines padded to eight bytes. Frames are handed out that way: the GPU
 // develops them from it (gpu.Raw), and what the cores measure on every frame or often (meter, stats,
 // lumaGrid) reads its few pixels out of it (mipiPx). The cores' developers read the Show 5's packing,
 // least significant bits first with no padding, so a frame one of them wants is packed again that way
 // (repackCAMSS, 18 ms on this SoC), in the same pass as the column is dropped. It is the sensor's binned
-// mode, 1304 by 980, a quarter of the full frame, to keep that pass short.
+// mode, 1304 by 980, a quarter of the full frame, to keep that pass short. The Smart Display 8's are
+// handed out the same way, in their own line and with no column dropped (camssLine, camssSkip).
 //
 // The Lenovo Smart Display 8 (amber) on the same kernel has an OmniVision OV5693 behind the same chain
 // (amberSensor). Its read-out is the room upside down and the right way round, so the driver flips it
@@ -281,17 +282,14 @@ func openCAMSS() (*v4l2Cam, error) {
 	return v, nil
 }
 
-// The ThinkSmart View's own layout (thinkSmartCAMSS), as constants for what reads its frames unpacked.
-const (
-	camssLine = 1632
-	camssSkip = 1
-	camssH    = 980
-)
+// The board's layout (camssBoardSpec) for what reads its frames as MIPI packs them: bytes a line, and
+// columns before the first one wanted. Variables for tests.
+var camssLine, camssSkip = camssBoardSpec().line, camssBoardSpec().skip
 
 // mipiRaw is whether frames are handed out as MIPI packs them, camssLine bytes a line and camssSkip
-// columns before the first one wanted: the ThinkSmart View's, whose GPU helper takes them. Not the Smart
-// Display 8's, which are turned as they are packed again. A variable for tests.
-var mipiRaw = layout.ThinkSmart()
+// columns before the first one wanted: on every board behind qcom-camss, the ThinkSmart View and the Smart
+// Display 8, whose GPU helper takes them. A variable for tests.
+var mipiRaw = camssBoard()
 
 func init() {
 	if mipiRaw {
