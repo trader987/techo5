@@ -97,7 +97,7 @@ func BenchmarkStatsMIPI(b *testing.B) {
 
 // The constants the unpacked frames are read by are the View's own layout, and only the View hands them out.
 func TestMIPILayoutIsTheViews(t *testing.T) {
-	if camssLine != thinkSmartCAMSS.line || camssSkip != thinkSmartCAMSS.skip || camssH != int(thinkSmartCAMSS.h) || thinkSmartCAMSS.turn {
+	if camssLine != thinkSmartCAMSS.line || camssSkip != thinkSmartCAMSS.skip || camssH != int(thinkSmartCAMSS.h) {
 		t.Errorf("line %d skip %d h %d, the View's spec is %+v", camssLine, camssSkip, camssH, thinkSmartCAMSS)
 	}
 	m := mipiRaw

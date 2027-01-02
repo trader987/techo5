@@ -25,9 +25,10 @@ package camera
 // mode, 1304 by 980, a quarter of the full frame, to keep that pass short.
 //
 // The Lenovo Smart Display 8 (amber) on the same kernel has an OmniVision OV5693 behind the same chain
-// (amberSensor). It stands upside down too, but the driver's flips stop the stream (no frame arrives
-// with either of them on, 2026-12-20), so each frame is packed again as it comes and turned in that pass: lines
-// taken from the last, pixels from the end of each. Turned, its Bayer cell starts on red.
+// (amberSensor). Its read-out is the room upside down and the right way round, so the driver flips it
+// vertically only, which keeps its Bayer cell on blue (binned, the flips need the kernel's ov5693 to read
+// some of the array to spare; before that, a flip stopped the stream). Turned half a turn instead, as it
+// was until 2027-01, the picture was the room as a mirror shows it.
 
 import (
 	"errors"
@@ -47,11 +48,11 @@ import (
 var thinkSmartSensor = sensorSpec{w: 1296, h: 980, outW: 648, outH: 490, minShut: 4, frameLines: 2022,
 	maxShut: 2022, blackCap: 144, pedestal: 64, blueFirst: true, v4l2: true}
 
-// amberSensor is the OV5693 in its 2x2 binned mode, turned half a turn: 1296 by 972, the first pixel of
-// each cell red. The frame is stretched to 30 a second (camssSpec.vblank), so the shutter runs to 2068
+// amberSensor is the OV5693 in its 2x2 binned mode, flipped vertically by the driver: 1296 by 972, the
+// first pixel of each cell blue. The frame is stretched to 30 a second (camssSpec.vblank), so the shutter runs to 2068
 // lines of 16 us. Its black level is 16 a pixel (a dark frame's mean at the lowest gain, 2026-12-20).
 var amberSensor = sensorSpec{w: 1296, h: 972, outW: 648, outH: 486, minShut: 4, frameLines: 2068,
-	maxShut: 2068, blackCap: 48, pedestal: 16, v4l2: true}
+	maxShut: 2068, blackCap: 48, pedestal: 16, blueFirst: true, v4l2: true}
 
 // camssSpec is what one board's sensor differs in on the chain.
 type camssSpec struct {
@@ -61,21 +62,21 @@ type camssSpec struct {
 	line      int    // bytes a line as the video node writes it, padded to eight
 	skip      int    // columns dropped at the start of a line
 	mbus, pix uint32 // the Bayer order asked of every pad and of the video node
-	flip      bool   // the driver flips both ways
-	turn      bool   // the repacking turns the frame half a turn instead
-	vblank    int32  // VBLANK set once on opening, 0 to leave the driver's
+	hflip     bool   // the driver's flips, both set on every opening, so none is left from before
+	vflip     bool
+	vblank    int32 // VBLANK set once on opening, 0 to leave the driver's
 	gain      func(int) int32
 }
 
 var thinkSmartCAMSS = camssSpec{what: "S5KC505A", prefix: "s5kc505a ", w: 1304, h: 980,
-	line: 1632, skip: 1, mbus: mbusSGBRG10, pix: pixSGBRG10P, flip: true,
+	line: 1632, skip: 1, mbus: mbusSGBRG10, pix: pixSGBRG10P, hflip: true, vflip: true,
 	gain: func(g int) int32 { return int32(min(max(g/2, 32), 511)) }} // 32 is 1x here, 64 on the Show 5
 
 // amberCAMSS: the OV5693's analog gain counts whole steps that double the signal with the value up
 // to 32 and no further (measured 2026-12-20); 8, its default, is taken as the Show 5's 64. Its frame
 // at the binned size is 1038 lines, 60 a second; VBLANK 1104 makes it 2076, 30 a second.
 var amberCAMSS = camssSpec{what: "OV5693", prefix: "ov5693 ", w: 1296, h: 972,
-	line: 1624, skip: 0, mbus: mbusSBGGR10, pix: pixSBGGR10P, turn: true, vblank: 1104,
+	line: 1624, skip: 0, mbus: mbusSBGGR10, pix: pixSBGGR10P, vflip: true, vblank: 1104,
 	gain: func(g int) int32 { return int32(min(max(g/8, 1), 32)) }}
 
 func camssBoardSpec() camssSpec {
@@ -216,12 +217,17 @@ func openCAMSS() (*v4l2Cam, error) {
 	if v.sensor, err = open(chain.sensor); err != nil {
 		return nil, err
 	}
-	// The flips decide the Bayer order every pad is then asked for, so they go first.
-	for _, c := range []uint32{cidHFlip, cidVFlip} {
-		if !spec.flip {
-			break
+	// The flips decide the Bayer order every pad is then asked for, so they go first. Both are set, on
+	// or off: the driver keeps what it was last given, by anyone.
+	for _, f := range []struct {
+		id uint32
+		on bool
+	}{{cidHFlip, spec.hflip}, {cidVFlip, spec.vflip}} {
+		val := int32(0)
+		if f.on {
+			val = 1
 		}
-		if err := setCtrl(v.sensor, c, 1); err != nil {
+		if err := setCtrl(v.sensor, f.id, val); err != nil {
 			v.close()
 			return nil, fmt.Errorf("camera flip: %w", err)
 		}
@@ -322,40 +328,9 @@ func camssRepacker(spec camssSpec) func([]byte) []byte {
 		return func(raw []byte) []byte { return raw } // handed out as it came; packed() repacks it
 	}
 	out := make([]byte, frameBytes)
-	if spec.turn {
-		return func(raw []byte) []byte {
-			repackCAMSSTurned(raw, out, spec.line, sensorW, sensorH)
-			return out
-		}
-	}
 	return func(raw []byte) []byte {
 		repackCAMSS(raw, out, spec.line, spec.skip, sensorW, sensorH)
 		return out
-	}
-}
-
-// repackCAMSSTurned is repackCAMSS with the frame turned half a turn on the way: line y of the output
-// is line h-1-y of the input, read from its end, so pixel x is the input's w-1-x. w is a multiple of
-// four, and every line holds exactly w pixels from its start.
-func repackCAMSSTurned(raw, out []byte, line, w, h int) {
-	// Worked out a byte at a time from the input group's, with no pixel in between: a whole frame is
-	// turned 30 times a second, and the first version, through four 16-bit pixels, kept most of a
-	// core busy on the Smart Display 8.
-	n := w / 4 * 5 // bytes of a line, in and out
-	for y := 0; y < h; y++ {
-		in := raw[(h-1-y)*line:][:n:n]
-		o := out[y*n:][:n:n]
-		for gi, oi := n-5, 0; gi >= 0; gi, oi = gi-5, oi+5 {
-			// Output pixels oi/5*4.. are the input group's four, backwards: p0 is input 3, p3 input 0.
-			g := in[gi : gi+5 : gi+5]
-			q := o[oi : oi+5 : oi+5]
-			lo, g0, g1, g2, g3 := g[4], g[0], g[1], g[2], g[3]
-			q[0] = g3<<2 | lo>>6
-			q[1] = g3>>6 | g2<<4 | lo>>4&3<<2
-			q[2] = g2>>4 | g1<<6 | lo>>2&3<<4
-			q[3] = g1>>2 | lo&3<<6
-			q[4] = g0
-		}
 	}
 }
 
@@ -364,6 +339,10 @@ func repackCAMSSTurned(raw, out []byte, line, w, h int) {
 // significant first, no padding), taking w pixels of each of h lines from pixel skip on. skip is
 // less than four and w a multiple of four.
 func repackCAMSS(raw, out []byte, line, skip, w, h int) {
+	if skip == 0 {
+		repackCAMSSWhole(raw, out, line, w, h)
+		return
+	}
 	var p [8]uint16
 	for y := 0; y < h; y++ {
 		in := raw[y*line : (y+1)*line]
@@ -387,6 +366,27 @@ func repackCAMSS(raw, out []byte, line, skip, w, h int) {
 			q[2] = byte(b>>6) | byte(c<<4)
 			q[3] = byte(c>>4) | byte(d<<6)
 			q[4] = byte(d >> 2)
+		}
+	}
+}
+
+// repackCAMSSWhole is repackCAMSS with no column dropped: each group of four pixels is packed again on
+// its own, a byte at a time, and the last one of a line is read to its end and no further (the line may
+// have no more than that).
+func repackCAMSSWhole(raw, out []byte, line, w, h int) {
+	n := w / 4 * 5 // bytes of a line, in and out
+	for y := 0; y < h; y++ {
+		in := raw[y*line:][:n:n]
+		o := out[y*n:][:n:n]
+		for i := 0; i < n; i += 5 {
+			g := in[i : i+5 : i+5]
+			q := o[i : i+5 : i+5]
+			lo, g0, g1, g2, g3 := g[4], g[0], g[1], g[2], g[3]
+			q[0] = g0<<2 | lo&3
+			q[1] = g0>>6 | g1<<4 | lo>>2&3<<2
+			q[2] = g1>>4 | g2<<6 | lo>>4&3<<4
+			q[3] = g2>>2 | lo>>6<<6
+			q[4] = g3
 		}
 	}
 }

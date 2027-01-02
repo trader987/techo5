@@ -59,12 +59,13 @@ func TestThinkSmartSensor(t *testing.T) {
 	}
 }
 
-// The Smart Display 8's sensor: V4L2, red first once turned, the live view half the frame, and the
-// whole frame the sensor hands over in its padded line.
+// The Smart Display 8's sensor: V4L2, blue first, flipped vertically by the driver and not
+// horizontally (the room the right way round, not as a mirror shows it), the live view half the
+// frame, and the whole frame the sensor hands over in its padded line, no column dropped.
 func TestAmberSensor(t *testing.T) {
 	s, c := amberSensor, amberCAMSS
-	if !s.v4l2 || s.blueFirst || !c.turn || c.flip {
-		t.Errorf("%+v %+v: V4L2, RGGB once turned in the repacking, no driver flips", s, c)
+	if !s.v4l2 || !s.blueFirst || !c.vflip || c.hflip || c.skip != 0 {
+		t.Errorf("%+v %+v: V4L2, BGGR, the driver's vertical flip only, every column", s, c)
 	}
 	if s.outW*2 != s.w || s.outH*2 != s.h || s.w%4 != 0 || s.w != int(c.w) || s.h != int(c.h) || s.w*10/8 > c.line || c.line%8 != 0 {
 		t.Errorf("%+v %+v: a half-size live view, the whole frame, whole groups of four in a padded line", s, c)
@@ -77,68 +78,35 @@ func TestAmberSensor(t *testing.T) {
 	}
 }
 
-// Turned half a turn: output pixel (x,y) is input pixel (w-1-x, h-1-y), whatever the padding holds.
-func TestRepackCAMSSTurned(t *testing.T) {
+// With no column dropped every pixel comes out, the last group of a line included, in a line with
+// no more than its pixels and a little padding (the Smart Display 8's 1296 pixels in 1624 bytes).
+func TestRepackCAMSSWholeLine(t *testing.T) {
 	const w, h, line = 16, 3, 24 // 16 pixels are 20 bytes, padded to 24
-	px := func(x, y int) uint16 { return uint16((x*37 + y*101 + 5) % 1024) }
-	raw := make([]byte, line*h)
-	for i := range raw {
-		raw[i] = 0xa5
-	}
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x += 4 {
-			g := raw[y*line+x/4*5:]
-			var lo byte
-			for k := 0; k < 4; k++ {
-				v := px(x+k, y)
-				g[k] = byte(v >> 2)
-				lo |= byte(v&3) << (2 * k)
-			}
-			g[4] = lo
-		}
-	}
-	out := make([]byte, w*10/8*h)
-	repackCAMSSTurned(raw, out, line, w, h)
-	got := make([]uint16, w)
-	for y := 0; y < h; y++ {
-		unpackLine(out[y*w*10/8:(y+1)*w*10/8], got)
-		for x := range got {
-			if want := px(w-1-x, h-1-y); got[x] != want {
-				t.Fatalf("pixel (%d,%d) = %d, want %d", x, y, got[x], want)
-			}
-		}
-	}
-}
-
-// The turned repack is the same, pixel for pixel, as turning the unpacked frame, on random frames.
-func TestRepackCAMSSTurnedRandom(t *testing.T) {
-	const w, h, line = 64, 5, 96
 	raw := make([]byte, line*h)
 	for i := range raw {
 		raw[i] = byte(i*131 + i/7)
 	}
 	out := make([]byte, w*10/8*h)
-	repackCAMSSTurned(raw, out, line, w, h)
+	repackCAMSS(raw, out, line, 0, w, h)
 	got := make([]uint16, w)
 	for y := 0; y < h; y++ {
 		unpackLine(out[y*w*10/8:(y+1)*w*10/8], got)
-		in := raw[(h-1-y)*line:]
 		for x := range got {
-			sx := w - 1 - x
-			g := in[sx/4*5:]
-			want := uint16(g[sx%4])<<2 | uint16(g[4]>>(2*(sx%4))&3)
-			if got[x] != want {
+			g := raw[y*line+x/4*5:]
+			if want := uint16(g[x%4])<<2 | uint16(g[4]>>(2*(x%4))&3); got[x] != want {
 				t.Fatalf("pixel (%d,%d) = %d, want %d", x, y, got[x], want)
 			}
 		}
 	}
+	// A frame with no byte to spare after the last line.
+	repackCAMSS(raw[:line*(h-1)+w*10/8], out, line, 0, w, h)
 }
 
-func BenchmarkRepackCAMSSTurned(b *testing.B) {
+func BenchmarkRepackCAMSSWhole(b *testing.B) {
 	const w, h, line = 1296, 972, 1624
 	raw := make([]byte, line*h)
 	out := make([]byte, w*10/8*h)
 	for b.Loop() {
-		repackCAMSSTurned(raw, out, line, w, h)
+		repackCAMSS(raw, out, line, 0, w, h)
 	}
 }
